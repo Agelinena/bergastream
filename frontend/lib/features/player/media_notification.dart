@@ -62,6 +62,11 @@ class BergaAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> seek(Duration position) async =>
       onCommand?.call('seek', position);
 
+  /// Limpou o app dos recentes: fecha de vez, tocando ou não (o serviço de
+  /// mídia seguia em primeiro plano e o app nunca fechava).
+  @override
+  Future<void> onTaskRemoved() async => onCommand?.call('close');
+
   /// Atualiza a faixa mostrada na notificação.
   void showTrack({
     required String id,

@@ -14,6 +14,7 @@ import '../features/sync/server_monitor.dart';
 import '../features/sync/sync_service.dart';
 import '../features/playlists/sync_notices.dart';
 import '../features/session/session_sheet.dart';
+import '../features/player/space_to_play.dart';
 import '../features/settings/preferences.dart';
 import '../features/update/update_prompt.dart';
 import 'app_frame.dart';
@@ -101,7 +102,7 @@ class _BergastreamAppState extends ConsumerState<BergastreamApp> {
             child: SessionInviteWatcher(
               child: SyncNoticesListener(
                 child: DownloadNotices(
-                  child: LocalPlaylistsOffer(child: child!),
+                  child: LocalPlaylistsOffer(child: SpaceToPlay(child: child!)),
                 ),
               ),
             ),

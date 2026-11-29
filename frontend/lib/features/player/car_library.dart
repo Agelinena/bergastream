@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../../data/models/stats.dart';
 import '../../data/repositories/search_repository.dart';
 import '../auth/session.dart';
 import '../home/home_providers.dart';
+import '../playlists/playlist_shuffle.dart';
 import '../playlists/playlist_store.dart';
 import 'media_notification.dart';
 import 'player_controller.dart';
@@ -165,11 +168,19 @@ class CarLibrary {
     if (playlistId == null) return;
     final detail = await _detail(playlistId);
     if (detail.tracks.isEmpty) return;
+    // O aleatório da playlist vale também no carro. Tocar a playlist (e não
+    // uma música dela) com ele ligado começa por uma sorteada: antes sempre
+    // começava pela primeira e seguia o aleatório que estivesse no player.
+    final shuffle = _ref.read(playlistShuffleProvider(detail.id));
+    final pickedTrack = mediaId.startsWith(_trackPrefix);
     await player.playList(
       [for (final t in detail.tracks) t.asResult],
-      index.clamp(0, detail.tracks.length - 1),
+      pickedTrack || !shuffle
+          ? index.clamp(0, detail.tracks.length - 1)
+          : Random().nextInt(detail.tracks.length),
       context: detail.name,
       playlistId: detail.id,
+      shuffle: shuffle,
     );
   }
 

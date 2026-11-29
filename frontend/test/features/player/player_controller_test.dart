@@ -366,6 +366,53 @@ void main() {
       expect(handler.playbackState.value.playing, isFalse);
     });
 
+    test('"pause" do sistema com a música pausada não a faz tocar', () async {
+      // Bug: play e pause da notificação alternavam. O Android, fones e o
+      // carro mandam "pause" em várias situações (outro app tocou,
+      // Bluetooth caiu); já pausado, isso fazia a música tocar sozinha.
+      final handler = BergaAudioHandler();
+      final c = ProviderContainer(
+        overrides: [
+          audioEngineProvider.overrideWithValue(engine),
+          playbackRepositoryProvider.overrideWithValue(repo),
+          playerTimingsProvider.overrideWithValue(
+            const PlayerTimings(
+              pollInterval: Duration.zero,
+              rapidChangeDelay: Duration.zero,
+              autoSkipDelay: Duration.zero,
+              fades: false,
+            ),
+          ),
+          playRecorderProvider.overrideWithValue(
+            (SearchResult t, {String? playlistId}) {},
+          ),
+          mediaNotificationProvider.overrideWithValue(handler),
+          localDatabaseProvider.overrideWithValue(null),
+          appPlatformProvider.overrideWithValue(const AppPlatform.app()),
+          keyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+          initialSessionProvider.overrideWithValue(loggedIn),
+        ],
+      );
+      addTearDown(c.dispose);
+      final ctl = c.read(playerProvider.notifier);
+      await ctl.playList(abc, 0, context: 'Busca');
+      await ctl.togglePlay();
+      expect(c.read(playerProvider).status, PlaybackStatus.pausado);
+
+      await handler.pause();
+      await pumpEventQueue();
+      expect(c.read(playerProvider).status, PlaybackStatus.pausado);
+      expect(engine.playing, isFalse);
+
+      // E "play" com a música tocando não pausa.
+      await handler.play();
+      await pumpEventQueue();
+      expect(c.read(playerProvider).status, PlaybackStatus.tocando);
+      await handler.play();
+      await pumpEventQueue();
+      expect(c.read(playerProvider).status, PlaybackStatus.tocando);
+    });
+
     test('depois de 5 s adianta as 2 próximas (fila média), uma vez', () async {
       await controller().playList([...abc, song('D')], 0, context: 'Busca');
       engine.emitDuration(const Duration(minutes: 4));

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,10 +37,17 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
 
   (String, String) get _key => (widget.provider, widget.id);
 
-  void _play(AlbumPage album, {required bool shuffle, int index = 0}) {
+  /// [index] nulo: começa pela primeira, ou por uma sorteada no aleatório
+  /// (antes o aleatório começava sempre pela primeira faixa do álbum).
+  void _play(AlbumPage album, {required bool shuffle, int? index}) {
     final player = ref.read(playerProvider.notifier);
     if (ref.read(playerProvider).shuffle != shuffle) player.toggleShuffle();
-    player.playList(album.tracks, index, context: album.title);
+    final start =
+        index ??
+        (shuffle && album.tracks.isNotEmpty
+            ? Random().nextInt(album.tracks.length)
+            : 0);
+    player.playList(album.tracks, start, context: album.title);
   }
 
   @override

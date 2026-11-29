@@ -1206,8 +1206,10 @@ class PlayerController extends Notifier<PlayerState> {
       case PlaybackStatus.tocando:
         // Mostra pausado já; o som desce em pauseFadeMs e aí o motor para.
         _publish(status: PlaybackStatus.pausado);
-        final faded = await _fadeTo(0, _prefs.pauseFadeMs);
-        if (faded && state.status == PlaybackStatus.pausado) {
+        await _fadeTo(0, _prefs.pauseFadeMs);
+        // Pausa mesmo se outro fade cancelou este (senão o motor seguiria
+        // tocando sem som). Só não pausa se a pessoa já apertou play.
+        if (state.status == PlaybackStatus.pausado) {
           await _own(_engine.pause);
         }
       case PlaybackStatus.pausado:
@@ -1912,10 +1914,31 @@ class PlayerController extends Notifier<PlayerState> {
     }());
   }
 
+  /// App limpo dos recentes (Android): para, guarda o ponto para retomar ao
+  /// abrir de novo, tira a notificação e encerra o processo. Sem o `exit`,
+  /// o serviço de mídia mantinha o app vivo em segundo plano.
+  Future<void> _close() async {
+    try {
+      await _own(_engine.pause);
+      _publish(status: PlaybackStatus.pausado);
+      await _save();
+      _notification?.idle();
+    } on Object catch (e) {
+      debugPrint('Erro ao fechar: $e');
+    }
+    if (!kIsWeb) exit(0);
+  }
+
   void _onNotificationCommand(String command, [Duration? position]) {
     switch (command) {
-      case 'play' || 'pause':
-        unawaited(togglePlay());
+      // Cada um só age no sentido certo. O Android, fones e o carro mandam
+      // "pause" ao app em várias situações (outro app começou a tocar,
+      // Bluetooth desconectou, Assistente); como os dois alternavam, um
+      // "pause" com a música já pausada fazia ela tocar sozinha.
+      case 'play':
+        if (!state.isPlaying) unawaited(togglePlay());
+      case 'pause':
+        if (state.isPlaying) unawaited(togglePlay());
       case 'next':
         unawaited(next());
       case 'previous':
@@ -1923,6 +1946,8 @@ class PlayerController extends Notifier<PlayerState> {
       case 'stop':
         unawaited(_own(_engine.pause));
         _publish(status: PlaybackStatus.pausado);
+      case 'close':
+        unawaited(_close());
       case 'seek':
         if (position != null) unawaited(seek(position));
     }

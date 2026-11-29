@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../core/network/api_error.dart';
 import '../../core/platform/app_platform.dart';
+import '../../core/share/system_share.dart';
 import '../../core/utils/links.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/models/search_result.dart';
@@ -118,18 +119,18 @@ Future<void> shareTrack(
   await shareText(context, ref, url, copiedMessage: 'Link copiado');
 }
 
-/// Compartilha [text]: folha do sistema no app, área de transferência na web.
+/// Compartilha [text] pela central do sistema (Android, Windows, navegador
+/// com Web Share); onde não houver (Linux, navegador sem suporte), copia.
 Future<void> shareText(
   BuildContext context,
   WidgetRef ref,
   String text, {
   required String copiedMessage,
 }) async {
+  // Só quando a plataforma bate com o build de verdade: no modo
+  // `?modo=android` (web fingindo app) e nos testes, copia.
   final platform = ref.read(appPlatformProvider);
-  if (platform.isApp && !platform.simulated) {
-    await SharePlus.instance.share(ShareParams(text: text));
-    return;
-  }
+  if (platform.isWeb == kIsWeb && await systemShare(text)) return;
   await Clipboard.setData(ClipboardData(text: text));
   if (context.mounted) AppToast.show(context, copiedMessage);
 }
