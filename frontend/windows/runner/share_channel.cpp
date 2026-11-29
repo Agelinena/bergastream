@@ -1,6 +1,9 @@
 #include "share_channel.h"
 
 #include <flutter/standard_method_codec.h>
+// Antes dos cabeçalhos do C++/WinRT: suporte a interfaces COM clássicas
+// (IDataTransferManagerInterop).
+#include <unknwn.h>
 #include <shobjidl_core.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Foundation.h>
