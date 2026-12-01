@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -174,12 +172,18 @@ class CarLibrary {
     final shuffle = await _ref
         .read(playlistShuffleProvider(detail.id).notifier)
         .load();
-    final pickedTrack = mediaId.startsWith(_trackPrefix);
+    final tracks = [for (final t in detail.tracks) t.asResult];
+    if (shuffle && !mediaId.startsWith(_trackPrefix)) {
+      await player.playShuffled(
+        tracks,
+        context: detail.name,
+        playlistId: detail.id,
+      );
+      return;
+    }
     await player.playList(
-      [for (final t in detail.tracks) t.asResult],
-      pickedTrack || !shuffle
-          ? index.clamp(0, detail.tracks.length - 1)
-          : Random().nextInt(detail.tracks.length),
+      tracks,
+      index.clamp(0, detail.tracks.length - 1),
       context: detail.name,
       playlistId: detail.id,
       shuffle: shuffle,

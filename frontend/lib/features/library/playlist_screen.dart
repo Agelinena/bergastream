@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -94,22 +92,25 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     );
     if (all.isEmpty) return;
     final shuffle = ref.read(playlistShuffleProvider(widget.id));
-    final index = start != null
-        ? all
+    final player = ref.read(playerProvider.notifier);
+    final tracks = [for (final t in all) t.asResult];
+    if (start == null && shuffle) {
+      // Aleatório: a ordem da seed nova, a partir da primeira dela.
+      player.playShuffled(tracks, context: p.name, playlistId: p.id);
+      return;
+    }
+    final index = start == null
+        ? 0
+        : all
               .indexWhere((t) => t.trackId == start.trackId)
-              .clamp(0, all.length - 1)
-        : shuffle
-        ? Random().nextInt(all.length)
-        : 0;
-    ref
-        .read(playerProvider.notifier)
-        .playList(
-          [for (final t in all) t.asResult],
-          index,
-          context: p.name,
-          playlistId: p.id,
-          shuffle: shuffle,
-        );
+              .clamp(0, all.length - 1);
+    player.playList(
+      tracks,
+      index,
+      context: p.name,
+      playlistId: p.id,
+      shuffle: shuffle,
+    );
   }
 
   /// "Aleatório" da playlist: fica guardado; se ela está tocando, vale na

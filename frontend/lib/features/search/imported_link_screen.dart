@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -150,11 +148,9 @@ class _ImportedLinkScreenState extends ConsumerState<ImportedLinkScreen> {
                           AppChip(
                             label: 'Aleatório',
                             icon: Icons.shuffle,
-                            onTap: () => player.playList(
+                            onTap: () => player.playShuffled(
                               link.tracks,
-                              Random().nextInt(link.tracks.length),
                               context: link.title,
-                              shuffle: true,
                             ),
                           ),
                         if (link.tracks.isNotEmpty)

@@ -11,6 +11,7 @@ import '../../data/models/search_result.dart';
 import '../../data/models/stats.dart';
 import '../../data/repositories/history_repository.dart';
 import '../auth/session.dart';
+import '../player/shuffle_seed.dart';
 
 String _cacheKey(Ref ref) =>
     '${ref.read(appPlatformProvider).simulated ? 'sim_android.' : ''}home.stats';
@@ -44,8 +45,14 @@ String formatListening(int seconds) {
 /// Registra a reprodução no servidor. Sem servidor (ou se falhar), guarda
 /// no banco local para enviar ao reconectar (Passo 11).
 final playRecorderServiceProvider =
-    Provider<Future<void> Function(SearchResult, {String? playlistId})>(
-      (ref) => (track, {playlistId}) async {
+    Provider<
+      Future<void> Function(
+        SearchResult, {
+        String? playlistId,
+        PlayShuffle? shuffle,
+      })
+    >(
+      (ref) => (track, {playlistId, shuffle}) async {
         final play = PlayRecord(
           track: track,
           playedAt: DateTime.now(),
@@ -53,6 +60,10 @@ final playRecorderServiceProvider =
           playlistId: playlistId == null || playlistId.startsWith('tmp:')
               ? null
               : playlistId,
+          // Playlist ainda não enviada: a seed fica só no aparelho.
+          shuffle: shuffle != null && shuffle.origin.id.startsWith('tmp:')
+              ? null
+              : shuffle,
         );
         if (ref.read(sessionProvider).canUseServer) {
           try {

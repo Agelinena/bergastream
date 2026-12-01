@@ -1,9 +1,8 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/player/player_texts.dart';
+import '../../features/player/shuffle_seed.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/catalog_navigation.dart';
@@ -37,17 +36,22 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> {
 
   (String, String) get _key => (widget.provider, widget.id);
 
-  /// [index] nulo: começa pela primeira, ou por uma sorteada no aleatório
-  /// (antes o aleatório começava sempre pela primeira faixa do álbum).
+  /// [index] nulo: o álbum inteiro, do começo ou no aleatório (seed nova,
+  /// a partir da primeira da ordem).
   void _play(AlbumPage album, {required bool shuffle, int? index}) {
     final player = ref.read(playerProvider.notifier);
-    if (ref.read(playerProvider).shuffle != shuffle) player.toggleShuffle();
-    final start =
-        index ??
-        (shuffle && album.tracks.isNotEmpty
-            ? Random().nextInt(album.tracks.length)
-            : 0);
-    player.playList(album.tracks, start, context: album.title);
+    final origin = ShuffleOrigin.album(widget.provider, widget.id, album.title);
+    if (shuffle && index == null) {
+      player.playShuffled(album.tracks, context: album.title, origin: origin);
+      return;
+    }
+    player.playList(
+      album.tracks,
+      index ?? 0,
+      context: album.title,
+      shuffle: shuffle,
+      origin: origin,
+    );
   }
 
   @override

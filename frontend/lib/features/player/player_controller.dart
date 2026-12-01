@@ -20,10 +20,12 @@ import '../home/home_providers.dart';
 import '../playlists/last_played.dart';
 import '../playlists/playlist_shuffle.dart';
 import '../settings/preferences.dart';
+import '../shuffle/shuffle_history.dart';
 import '../output/output_engine.dart';
 import 'audio_engine.dart';
 import 'media_notification.dart';
 import 'play_queue.dart';
+import 'shuffle_seed.dart';
 
 /// Estado do que está tocando.
 enum PlaybackStatus { parado, preparando, tocando, pausado, erro }
@@ -43,6 +45,7 @@ class PlayerState {
     this.playingOn,
     this.quality,
     this.playlistId,
+    this.seed,
   });
 
   final QueueItem? current;
@@ -80,6 +83,9 @@ class PlayerState {
   /// Playlist da música atual (nula se ela veio da sua fila, da busca...).
   /// A Biblioteca e a tela da playlist destacam a que está tocando.
   final String? playlistId;
+
+  /// Seed do aleatório em uso (modo seed), nula sem aleatório.
+  final String? seed;
 
   bool get isPlaying => status == PlaybackStatus.tocando;
   bool get isPreparing => status == PlaybackStatus.preparando;
@@ -143,12 +149,17 @@ final playerTimingsProvider = Provider<PlayerTimings>(
 
 /// Quem registra as reproduções no histórico (Seção 7.4): servidor, ou o
 /// banco local para enviar depois.
-typedef PlayRecorder = void Function(SearchResult track, {String? playlistId});
+typedef PlayRecorder =
+    void Function(
+      SearchResult track, {
+      String? playlistId,
+      PlayShuffle? shuffle,
+    });
 
 final playRecorderProvider = Provider<PlayRecorder>((ref) {
   final send = ref.watch(playRecorderServiceProvider);
-  return (track, {playlistId}) =>
-      unawaited(send(track, playlistId: playlistId));
+  return (track, {playlistId, shuffle}) =>
+      unawaited(send(track, playlistId: playlistId, shuffle: shuffle));
 });
 
 /// Posição atual da faixa (separada do estado para não redesenhar tudo).
@@ -876,6 +887,7 @@ class PlayerController extends Notifier<PlayerState> {
     required String context,
     String? playlistId,
     bool? shuffle,
+    ShuffleOrigin? origin,
   }) async {
     if (_remote case final remote?) {
       remote.command({
@@ -895,7 +907,11 @@ class PlayerController extends Notifier<PlayerState> {
       if (shuffle ?? false) {
         list = [
           tracks[index],
-          ...([...tracks]..removeAt(index))..shuffle(),
+          ...ShuffleSeed.order(
+            [...tracks]..removeAt(index),
+            ShuffleSeed.random(),
+            (t) => t.id,
+          ),
         ];
         start = 0;
       }
@@ -920,17 +936,103 @@ class PlayerController extends Notifier<PlayerState> {
     // Aleatório da nova lista (sem gravar na playlist que tocava antes).
     if (shuffle != null) _queue.setShuffle(shuffle);
     _queue.playList(tracks, index);
+    _setList(tracks, context, playlistId, origin);
+    await _loadCurrent();
+  }
+
+  /// Toca [tracks] no aleatório, começando pela primeira da ordem da [seed]
+  /// (nova se nula; "tocar de novo" passa a guardada). É a entrada única do
+  /// aleatório para a lista inteira: playlist, álbum, carro, outro aparelho.
+  Future<void> playShuffled(
+    List<SearchResult> tracks, {
+    required String context,
+    String? playlistId,
+    ShuffleOrigin? origin,
+    String? seed,
+  }) async {
+    if (tracks.isEmpty) return;
+    final chosen = seed ?? ShuffleSeed.random();
+    if (_remote case final remote?) {
+      // O aparelho que toca faz a ordem (e guarda a seed na conta).
+      remote.command({
+        'action': 'play_shuffled',
+        'tracks': [for (final t in tracks.take(sessionMaxTracks)) t.toJson()],
+        'context': context,
+        'playlist_id': playlistId,
+        'origin': origin?.toJson(),
+        'seed': chosen,
+      });
+      return;
+    }
+    if (_group case final group?) {
+      // Na sessão: a lista vai para todos já na ordem da seed.
+      final list = ShuffleSeed.order(tracks, chosen, (t) => t.id);
+      group.act({
+        'action': 'play_list',
+        'tracks': [for (final t in list.take(sessionMaxTracks)) t.toJson()],
+        'index': 0,
+      });
+      if (playlistId != null) {
+        unawaited(
+          ref.read(playlistLastPlayedProvider.notifier).touch(playlistId),
+        );
+      }
+      return;
+    }
+    _stopRadio();
+    _queue.playShuffled(tracks, seed: chosen);
+    _setList(tracks, context, playlistId, origin);
+    await _loadCurrent();
+  }
+
+  /// A lista que passou a tocar: contexto, playlist e origem do aleatório
+  /// (a playlist, se não vier outra).
+  void _setList(
+    List<SearchResult> tracks,
+    String context,
+    String? playlistId,
+    ShuffleOrigin? origin,
+  ) {
     _context = context;
     _playlistId = playlistId;
     _playlistTracks = playlistId == null
         ? const {}
         : {for (final t in tracks) t.id};
+    _origin =
+        origin ??
+        (playlistId == null
+            ? null
+            : ShuffleOrigin.playlist(playlistId, context));
     if (playlistId != null) {
       unawaited(
         ref.read(playlistLastPlayedProvider.notifier).touch(playlistId),
       );
     }
-    await _loadCurrent();
+    _announceSeed();
+  }
+
+  /// De onde a lista atual veio, para o histórico das seeds.
+  ShuffleOrigin? _origin;
+  String? _announcedSeed;
+
+  /// Seed nova em uso (lista embaralhada, aleatório ligado, nova volta do
+  /// "repetir tudo"): entra em "Aleatórios recentes".
+  void _announceSeed() {
+    final seed = _queue.seed;
+    final origin = _origin;
+    if (seed == null || origin == null || seed == _announcedSeed) return;
+    _announcedSeed = seed;
+    unawaited(ref.read(shuffleHistoryProvider.notifier).started(seed, origin));
+  }
+
+  /// A seed da reprodução de [item] (só as que vieram da lista embaralhada).
+  PlayShuffle? _shuffleOf(QueueItem item) {
+    final seed = _queue.seed;
+    final origin = _origin;
+    if (seed == null || origin == null || !_queue.fromSource(item)) {
+      return null;
+    }
+    return PlayShuffle(seed, origin);
   }
 
   String? _context;
@@ -1139,6 +1241,7 @@ class PlayerController extends Notifier<PlayerState> {
       'context': _context,
       'playlist_id': _playlistId,
       'playlist_tracks': _playlistTracks.toList(),
+      'shuffle_origin': _origin?.toJson(),
       'position_ms': at?.inMilliseconds ?? 0,
     };
   }
@@ -1150,6 +1253,12 @@ class PlayerController extends Notifier<PlayerState> {
     _playlistTracks = _playlistId == null
         ? const {}
         : {for (final t in json['playlist_tracks'] as List? ?? const []) '$t'};
+    final origin = json['shuffle_origin'];
+    _origin = origin is Map<String, dynamic>
+        ? ShuffleOrigin.fromJson(origin)
+        : null;
+    // A seed restaurada já está no histórico.
+    _announcedSeed = _queue.seed;
   }
 
   /// Guarda o que está tocando (fila, posição). Sem timers: uma gravação
@@ -1381,6 +1490,7 @@ class PlayerController extends Notifier<PlayerState> {
     }
     if (value == _queue.shuffle) return;
     _queue.setShuffle(value);
+    _announceSeed();
     final playlist = _playlistId;
     if (playlist != null) {
       unawaited(
@@ -1481,6 +1591,7 @@ class PlayerController extends Notifier<PlayerState> {
 
   Future<void> _advance({required bool ended}) async {
     final item = _queue.next(ended: ended);
+    _announceSeed();
     if (item == null) {
       // Acabou tudo: para no fim (Seção 7.2).
       await _own(_engine.pause);
@@ -1832,12 +1943,21 @@ class PlayerController extends Notifier<PlayerState> {
         (half != null && half > Duration.zero && position >= half)) {
       _counted = true;
       _radioListened(item.track);
+      final shuffle = _shuffleOf(item);
       ref.read(playRecorderProvider)(
         item.track,
         playlistId: _playlistTracks.contains(item.track.id)
             ? _playlistId
             : null,
+        shuffle: shuffle,
       );
+      if (shuffle != null) {
+        unawaited(
+          ref
+              .read(shuffleHistoryProvider.notifier)
+              .played(shuffle.seed, shuffle.origin, item.track),
+        );
+      }
     }
     _maybeFadeOut(position);
     _maybePrefetch(item, position);
@@ -2000,6 +2120,7 @@ class PlayerController extends Notifier<PlayerState> {
       current: _queue.current,
       status: status ?? state.status,
       shuffle: _queue.shuffle,
+      seed: _queue.seed,
       repeat: _queue.repeat,
       manual: _queue.manual,
       upNext: _queue.upNext,

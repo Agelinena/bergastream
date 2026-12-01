@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -41,15 +39,18 @@ Future<void> showPlaylistMenu(
   Future<void> play({required bool shuffle}) async {
     final list = await tracks();
     if (list == null || list.isEmpty) return;
-    await ref
-        .read(playerProvider.notifier)
-        .playList(
-          list,
-          shuffle ? Random().nextInt(list.length) : 0,
-          context: name,
-          playlistId: id,
-          shuffle: shuffle,
-        );
+    final player = ref.read(playerProvider.notifier);
+    if (shuffle) {
+      await player.playShuffled(list, context: name, playlistId: id);
+    } else {
+      await player.playList(
+        list,
+        0,
+        context: name,
+        playlistId: id,
+        shuffle: false,
+      );
+    }
   }
 
   return TrackActionsSheet.show(

@@ -11,6 +11,9 @@ baixa a música uma vez e guarda na sua máquina.
 - **Rádio:** tocar uma música da busca monta uma rádio de parecidas, cruzando YouTube Music,
   Last.fm, Deezer e ListenBrainz.
 - **Playlists** compartilhadas entre pessoas, com capa, e **sincronização** entre aparelhos.
+- **Aleatório com seed:** cada aleatório ganha um código que define a ordem (igual em todos os
+  aparelhos). Em Ajustes → "Aleatórios recentes" dá para ver o que tocou e tocar de novo a mesma
+  ordem; somem em 30 dias, menos os favoritos.
 - **Offline:** baixe playlists no celular ou no computador e ouça sem internet.
 - **Qualidade:** MP3 320 ou FLAC pelo Deezer (conta Premium) e, opcional, FLAC pela Usenet
   (Lidarr); o app escolhe o nível no Wi-Fi e nos dados móveis.

@@ -21,6 +21,7 @@ from app.downloads.failures import router as failures_router
 from app.radio.routes import router as radio_router
 from app.playlists.routes import router as playlists_router
 from app.history.routes import router as history_router
+from app.shuffle.routes import router as shuffle_router
 from app.images.routes import router as images_router
 from app.server.routes import router as server_router
 from app.sessions.routes import router as sessions_router
@@ -88,6 +89,7 @@ app.include_router(accounts_admin_router)
 app.include_router(accounts_me_router)
 app.include_router(playlists_router)
 app.include_router(history_router)
+app.include_router(shuffle_router)
 app.include_router(images_router)
 app.include_router(server_router)
 app.include_router(sessions_router)

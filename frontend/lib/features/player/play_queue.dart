@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../../data/models/search_result.dart';
+import 'shuffle_seed.dart';
 
 /// Modo de repetição (Seção 7.2): desligado → tudo → uma faixa.
 enum PlayerRepeat {
@@ -32,8 +33,9 @@ enum PreviousAction { reiniciar, voltar }
 /// - **A seguir** ([upNext]): as faixas seguintes da lista que está tocando
 ///   (playlist, álbum, busca), na ordem ou embaralhadas.
 class PlayQueue {
-  PlayQueue({Random? random}) : _random = random ?? Random();
+  PlayQueue({Random? random}) : _random = random ?? Random.secure();
 
+  /// Gera as seeds ([ShuffleSeed.random]); os testes passam um fixo.
   final Random _random;
   int _nextUid = 0;
 
@@ -54,6 +56,25 @@ class PlayQueue {
   bool _shuffle = false;
   PlayerRepeat repeat = PlayerRepeat.desligado;
 
+  /// Seed do aleatório (modo seed): define a ordem de "a seguir". Nova a
+  /// cada lista embaralhada, a cada vez que o aleatório é ligado e a cada
+  /// volta do "repetir tudo".
+  String? _seed;
+
+  /// A seed em uso (nula sem aleatório).
+  String? get seed => _shuffle ? _seed : null;
+
+  /// A faixa veio da lista que está tocando (não da "sua fila" nem da
+  /// sessão): só essas contam para a seed.
+  bool fromSource(QueueItem item) => _source.any((s) => s.uid == item.uid);
+
+  /// [items] na ordem da seed atual (sorteia uma se não houver).
+  List<QueueItem> _ordered(Iterable<QueueItem> items) => ShuffleSeed.order(
+    items,
+    _seed ??= ShuffleSeed.random(_random),
+    (i) => i.track.id,
+  );
+
   QueueItem? get current => _current;
   List<QueueItem> get manual => List.unmodifiable(_manual);
   List<QueueItem> get upNext => List.unmodifiable(_upNext);
@@ -62,7 +83,9 @@ class PlayQueue {
   QueueItem _item(SearchResult track) => QueueItem(_nextUid++, track);
 
   /// Toca [tracks] a partir de [index]. A sua fila é preservada (Seção 7.2).
-  QueueItem playList(List<SearchResult> tracks, int index) {
+  /// No aleatório, as outras vêm na ordem de [seed] (nova se nula).
+  QueueItem playList(List<SearchResult> tracks, int index, {String? seed}) {
+    _seed = seed ?? ShuffleSeed.random(_random);
     _source = [for (final t in tracks) _item(t)];
     if (_current != null) _history.add(_current!);
     _current = _source[index];
@@ -78,10 +101,28 @@ class PlayQueue {
       ..clear()
       ..addAll(
         _shuffle
-            ? ([..._source]..removeAt(index)).toList()
+            ? _ordered([..._source]..removeAt(index))
             : _source.sublist(index + 1),
       );
-    if (_shuffle) _upNext.shuffle(_random);
+  }
+
+  /// Toca [tracks] embaralhada pela [seed] (nova se nula), começando pela
+  /// primeira da ordem: a mesma seed refaz a mesma sequência. A sua fila é
+  /// preservada.
+  QueueItem playShuffled(List<SearchResult> tracks, {String? seed}) {
+    _shuffle = true;
+    _seed = seed ?? ShuffleSeed.random(_random);
+    _source = [for (final t in tracks) _item(t)];
+    if (_current != null) _history.add(_current!);
+    final ordered = _ordered(_source);
+    _current = ordered.first;
+    _played
+      ..clear()
+      ..add(_current!.uid);
+    _upNext
+      ..clear()
+      ..addAll(ordered.skip(1));
+    return _current!;
   }
 
   /// A que vem depois da atual, sem avançar (para baixar antes).
@@ -124,10 +165,15 @@ class PlayQueue {
     } else if (_upNext.isNotEmpty) {
       candidate = _upNext.removeAt(0);
     } else if (repeat == PlayerRepeat.tudo && _source.isNotEmpty) {
-      // Recomeça a lista: nova volta, tudo pode tocar de novo.
+      // Recomeça a lista: nova volta, tudo pode tocar de novo. No
+      // aleatório, cada volta tem a sua seed.
       _played.clear();
-      _upNext.addAll(_source);
-      if (_shuffle) _upNext.shuffle(_random);
+      if (_shuffle) {
+        _seed = ShuffleSeed.random(_random);
+        _upNext.addAll(_ordered(_source));
+      } else {
+        _upNext.addAll(_source);
+      }
       candidate = _upNext.removeAt(0);
     }
     if (candidate == null) return null;
@@ -172,18 +218,20 @@ class PlayQueue {
   /// Ligar sorteia todas as faixas da lista que ainda não tocaram nesta
   /// sessão (não só as que estavam depois da atual); desligar segue a ordem
   /// da lista a partir da atual.
-  void setShuffle(bool value) {
+  void setShuffle(bool value, {String? seed}) {
     if (value == _shuffle) return;
     _shuffle = value;
+    if (value) _seed = seed ?? ShuffleSeed.random(_random);
     if (_current == null) return;
     if (value) {
       _upNext
         ..clear()
-        ..addAll([
-          for (final i in _source)
-            if (i.uid != _current!.uid && !_played.contains(i.uid)) i,
-        ])
-        ..shuffle(_random);
+        ..addAll(
+          _ordered([
+            for (final i in _source)
+              if (i.uid != _current!.uid && !_played.contains(i.uid)) i,
+          ]),
+        );
     } else {
       // Volta à ordem da lista, a partir da faixa atual.
       final index = _source.indexWhere((i) => i.uid == _current!.uid);
@@ -230,6 +278,7 @@ class PlayQueue {
           if (_played.contains(s.uid)) i,
       ],
       'shuffle': _shuffle,
+      'seed': _seed,
       'repeat': repeat.name,
     };
   }
@@ -270,6 +319,8 @@ class PlayQueue {
           if (i is int && i >= 0 && i < source.length) source[i].uid,
       ]);
     _shuffle = json['shuffle'] as bool? ?? false;
+    final seed = json['seed'];
+    _seed = seed is String && ShuffleSeed.isValid(seed) ? seed : null;
     repeat = PlayerRepeat.values.firstWhere(
       (r) => r.name == json['repeat'],
       orElse: () => PlayerRepeat.desligado,
@@ -291,6 +342,7 @@ class PlayQueue {
     _manual.clear();
     _played.clear();
     _shuffle = false;
+    _seed = null;
     repeat = PlayerRepeat.desligado;
     _history
       ..clear()

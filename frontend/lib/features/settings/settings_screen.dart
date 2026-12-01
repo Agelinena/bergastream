@@ -324,6 +324,20 @@ class _PlaybackCard extends ConsumerWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 14),
+          Text('Aleatório', style: BergaText.body.copyWith(color: c.tx)),
+          Text(
+            'Cada vez que o aleatório começa, ele ganha uma seed: o código da '
+            'ordem. Volte a um aleatório de que gostou e veja o que tocou '
+            'nele. Somem em 30 dias, menos os favoritos.',
+            style: mu,
+          ),
+          const SizedBox(height: 8),
+          AppChip(
+            label: 'Aleatórios recentes',
+            icon: Icons.shuffle,
+            onTap: () => context.push(AppRoutes.shuffleHistory),
+          ),
         ],
       ),
     );

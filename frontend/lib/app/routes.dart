@@ -15,6 +15,9 @@ abstract final class AppRoutes {
   /// Músicas que não deu para baixar (só admin).
   static const adminFailures = '$settings/erros';
 
+  /// Aleatórios recentes (modo seed).
+  static const shuffleHistory = '$settings/aleatorios';
+
   /// Detalhe da playlist do servidor, "Pessoas" e playlist local.
   static String playlist(String id) => '$library/playlist/$id';
   static String playlistPeople(String id) => '$library/playlist/$id/pessoas';

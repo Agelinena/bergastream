@@ -11,6 +11,7 @@ import 'package:bergastream/features/player/audio_engine.dart';
 import 'package:bergastream/features/player/player_controller.dart';
 import 'package:bergastream/features/settings/preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:bergastream/features/player/shuffle_seed.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../app_harness.dart';
@@ -46,7 +47,7 @@ void main() {
           ),
         ),
         playRecorderProvider.overrideWithValue(
-          (SearchResult t, {String? playlistId}) {},
+          (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
         ),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),

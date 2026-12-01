@@ -8,6 +8,7 @@ import '../../data/repositories/session_repository.dart';
 import '../auth/session.dart';
 import '../player/play_queue.dart';
 import '../player/player_controller.dart';
+import '../player/shuffle_seed.dart';
 import '../session/group_session.dart';
 import '../sync/playlist_signal.dart';
 import 'device_identity.dart';
@@ -415,6 +416,22 @@ class DeviceController extends Notifier<DevicesState> implements RemoteControl {
           context: c['context'] as String? ?? 'Outro aparelho',
           playlistId: c['playlist_id'] as String?,
           shuffle: c['shuffle'] as bool?,
+        );
+      case 'play_shuffled':
+        final tracks = [
+          for (final t in c['tracks'] as List<dynamic>? ?? const [])
+            SearchResult.fromJson(t as Map<String, dynamic>),
+        ];
+        final seed = c['seed'];
+        final origin = c['origin'];
+        await p.playShuffled(
+          tracks,
+          context: c['context'] as String? ?? 'Outro aparelho',
+          playlistId: c['playlist_id'] as String?,
+          origin: origin is Map<String, dynamic>
+              ? ShuffleOrigin.fromJson(origin)
+              : null,
+          seed: seed is String && ShuffleSeed.isValid(seed) ? seed : null,
         );
       case 'add':
         await p.addToQueue(

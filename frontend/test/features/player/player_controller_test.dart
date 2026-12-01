@@ -6,6 +6,8 @@ import 'package:bergastream/data/local/database.dart';
 import 'package:bergastream/data/models/search_result.dart';
 import 'package:bergastream/features/auth/session.dart';
 import 'package:bergastream/data/repositories/playback_repository.dart';
+import 'package:bergastream/data/repositories/shuffle_seed_repository.dart';
+import 'package:bergastream/features/shuffle/shuffle_history.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:bergastream/features/player/audio_engine.dart';
 import 'package:bergastream/features/player/media_notification.dart';
@@ -15,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bergastream/features/playlists/last_played.dart';
 import 'package:bergastream/features/playlists/playlist_shuffle.dart';
 import 'package:bergastream/features/settings/preferences.dart';
+import 'package:bergastream/features/player/shuffle_seed.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../app_harness.dart';
@@ -25,6 +28,8 @@ void main() {
   late FakePlaybackRepository repo;
   late List<String> recorded;
   late List<String?> recordedPlaylists;
+  late List<String?> recordedSeeds;
+  late FakeShuffleSeedRepository seeds;
   late ProviderContainer container;
 
   PlayerController controller() => container.read(playerProvider.notifier);
@@ -35,8 +40,11 @@ void main() {
     repo = FakePlaybackRepository();
     recorded = [];
     recordedPlaylists = [];
+    recordedSeeds = [];
+    seeds = FakeShuffleSeedRepository();
     container = ProviderContainer(
       overrides: [
+        shuffleSeedRepositoryProvider.overrideWithValue(seeds),
         audioEngineProvider.overrideWithValue(engine),
         playbackRepositoryProvider.overrideWithValue(repo),
         playerTimingsProvider.overrideWithValue(
@@ -50,9 +58,11 @@ void main() {
         playRecorderProvider.overrideWithValue((
           SearchResult t, {
           String? playlistId,
+          PlayShuffle? shuffle,
         }) {
           recorded.add(t.title);
           recordedPlaylists.add(playlistId);
+          recordedSeeds.add(shuffle?.seed);
         }),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),
@@ -274,7 +284,7 @@ void main() {
           ),
         ),
         playRecorderProvider.overrideWithValue(
-          (SearchResult t, {String? playlistId}) {},
+          (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
         ),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),
@@ -321,6 +331,66 @@ void main() {
     },
   );
 
+  group('modo seed', () {
+    test(
+      'aleatório da playlist: seed nova, no histórico e em cada reprodução',
+      () async {
+        final tracks = [for (var i = 0; i < 6; i++) song('M$i')];
+        await controller().playShuffled(
+          tracks,
+          context: 'Roadtrip',
+          playlistId: 'p1',
+        );
+        final seed = state().seed;
+        expect(seed, isNotNull);
+        expect(state().shuffle, isTrue);
+        await pumpEventQueue();
+        final history = container.read(shuffleHistoryProvider);
+        expect(history.single.seed, seed);
+        expect(history.single.origin, const ShuffleOrigin.playlist('p1', ''));
+        expect(history.single.origin.name, 'Roadtrip');
+        expect(seeds.seeds.keys, [seed], reason: 'registrada no servidor');
+
+        // Contou como tocada: a reprodução leva a seed.
+        engine.emitDuration(const Duration(minutes: 3));
+        engine.emitPosition(const Duration(seconds: 31));
+        await pumpEventQueue();
+        expect(recordedSeeds, [seed]);
+        expect(container.read(shuffleHistoryProvider).single.plays, 1);
+      },
+    );
+
+    test('tocar de novo: mesma seed, mesma primeira música', () async {
+      final tracks = [for (var i = 0; i < 20; i++) song('M$i')];
+      await controller().playShuffled(
+        tracks,
+        context: 'Roadtrip',
+        playlistId: 'p1',
+      );
+      final seed = state().seed!;
+      final first = state().current!.track.title;
+      final next = [for (final i in state().upNext) i.track.title];
+      await controller().playList(tracks, 0, context: 'Busca', shuffle: false);
+      await controller().playShuffled(
+        tracks,
+        context: 'Roadtrip',
+        playlistId: 'p1',
+        seed: seed,
+      );
+      expect(state().current!.track.title, first);
+      expect([for (final i in state().upNext) i.track.title], next);
+    });
+
+    test('sem aleatório e "sua fila" não levam seed', () async {
+      await controller().playList(abc, 0, context: 'Busca', playlistId: 'p1');
+      engine.emitDuration(const Duration(minutes: 3));
+      engine.emitPosition(const Duration(seconds: 31));
+      await pumpEventQueue();
+      expect(recordedSeeds, [null]);
+      expect(container.read(shuffleHistoryProvider), isEmpty);
+    });
+  });
+
   group('segundo plano e downloads', () {
     test('trocando de música, o Android continua vendo "tocando"', () async {
       final handler = BergaAudioHandler();
@@ -337,7 +407,7 @@ void main() {
             ),
           ),
           playRecorderProvider.overrideWithValue(
-            (SearchResult t, {String? playlistId}) {},
+            (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
           ),
           mediaNotificationProvider.overrideWithValue(handler),
           localDatabaseProvider.overrideWithValue(null),
@@ -382,7 +452,7 @@ void main() {
             ),
           ),
           playRecorderProvider.overrideWithValue(
-            (SearchResult t, {String? playlistId}) {},
+            (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
           ),
           mediaNotificationProvider.overrideWithValue(handler),
           localDatabaseProvider.overrideWithValue(null),
@@ -618,7 +688,7 @@ void main() {
             ),
           ),
           playRecorderProvider.overrideWithValue(
-            (SearchResult t, {String? playlistId}) {},
+            (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
           ),
           localDatabaseProvider.overrideWithValue(null),
           appPlatformProvider.overrideWithValue(const AppPlatform.app()),

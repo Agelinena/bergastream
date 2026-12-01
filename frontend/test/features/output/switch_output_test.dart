@@ -37,7 +37,7 @@ void main() {
             fades: false,
           ),
         ),
-        playRecorderProvider.overrideWithValue((t, {playlistId}) {}),
+        playRecorderProvider.overrideWithValue((t, {playlistId, shuffle}) {}),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),
         keyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),

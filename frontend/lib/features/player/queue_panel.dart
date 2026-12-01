@@ -8,6 +8,7 @@ import '../../core/theme/berga_sizes.dart';
 import '../../core/theme/berga_text.dart';
 import '../../core/widgets/widgets.dart';
 import 'play_queue.dart';
+import 'shuffle_seed.dart';
 import 'player_controller.dart';
 import 'track_menu.dart';
 
@@ -82,6 +83,14 @@ class _QueuePanelState extends ConsumerState<QueuePanel> {
               ? 'A seguir'
               : 'A seguir da playlist',
         ),
+        if (state.seed case final seed? when state.upNext.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              'Aleatório · seed ${ShuffleSeed.display(seed)}',
+              style: mu,
+            ),
+          ),
         if (state.upNext.isEmpty)
           Text('Nada a seguir.', style: mu)
         else ...[

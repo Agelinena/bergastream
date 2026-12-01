@@ -8,6 +8,7 @@ import 'package:bergastream/features/home/home_providers.dart';
 import 'package:bergastream/data/repositories/playback_repository.dart';
 import 'package:bergastream/data/repositories/radio_repository.dart';
 import 'package:bergastream/data/repositories/search_repository.dart';
+import 'package:bergastream/data/repositories/shuffle_seed_repository.dart';
 import 'package:bergastream/features/auth/session.dart';
 import 'package:bergastream/features/player/audio_engine.dart';
 import 'package:bergastream/features/player/car_library.dart';
@@ -40,9 +41,11 @@ final libraryProvider = Provider((ref) => CarLibrary(ref));
 void main() {
   late ProviderContainer container;
   late FakeAudioEngine engine;
+  late FakeShuffleSeedRepository seeds;
 
   setUp(() {
     engine = FakeAudioEngine();
+    seeds = FakeShuffleSeedRepository();
     container = ProviderContainer(
       overrides: [
         audioEngineProvider.overrideWithValue(engine),
@@ -58,11 +61,12 @@ void main() {
             fades: false,
           ),
         ),
-        playRecorderProvider.overrideWithValue((t, {playlistId}) {}),
+        playRecorderProvider.overrideWithValue((t, {playlistId, shuffle}) {}),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),
         keyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
         initialSessionProvider.overrideWithValue(loggedIn),
+        shuffleSeedRepositoryProvider.overrideWithValue(seeds),
         myPlaylistsProvider.overrideWith(
           (ref) async => const [
             ServerPlaylist(

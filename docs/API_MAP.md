@@ -164,6 +164,25 @@ resultado guardado. Detalhes em `backend/app/playlists/ops.py`.
 
 ---
 
+### Aleatório com seed (`/api/shuffle-seeds`)
+
+O app sorteia a seed (64 bits, 16 hex) e calcula a ordem sozinho: SHA-256 de `seed:id da música`,
+igual em Android, web e desktop. O servidor guarda o histórico por usuário (tabela
+`shuffle_seeds`; `play_history.shuffle_seed` marca o que tocou em cada uma). Some 30 dias depois
+do último uso, menos as favoritas.
+
+| Pedido | Para quê |
+|---|---|
+| `GET /api/shuffle-seeds` | Lista (favoritas primeiro, depois as mais recentes), com o número de músicas tocadas |
+| `PUT /api/shuffle-seeds/{seed}` `{origin_kind, origin_id, origin_name}` | Aleatório começou ou "tocar de novo": cria ou marca o uso |
+| `PATCH /api/shuffle-seeds/{seed}` `{favorite}` | Favoritar (sem prazo) ou não |
+| `DELETE /api/shuffle-seeds/{seed}` | Apagar (as reproduções ficam no histórico, sem a seed) |
+| `GET /api/shuffle-seeds/{seed}/plays` | O que tocou nela, na ordem |
+
+`origin_kind` é `playlist` (id da playlist) ou `album` (`<provider>:<id do álbum>`). Em
+`POST /api/history`, cada reprodução pode levar `shuffle: {seed, origin_kind, origin_id,
+origin_name}`; assim a fila offline também registra a seed.
+
 ## 8. Autenticação
 
 | Endpoint | Corpo | Resposta | Autenticação |

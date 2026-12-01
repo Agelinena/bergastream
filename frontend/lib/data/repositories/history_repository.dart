@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_error.dart';
+import '../../features/player/shuffle_seed.dart';
 import '../api/api_dio.dart';
 import '../models/search_result.dart';
 import '../models/stats.dart';
@@ -16,6 +17,7 @@ class PlayRecord {
     required this.playedAt,
     String? clientId,
     this.playlistId,
+    this.shuffle,
   }) : clientId = clientId ?? newClientId();
 
   factory PlayRecord.fromJson(Map<String, dynamic> json) => PlayRecord(
@@ -23,6 +25,9 @@ class PlayRecord {
     playedAt: DateTime.parse(json['played_at'] as String),
     clientId: json['client_id'] as String,
     playlistId: json['playlist_id'] as String?,
+    shuffle: json['shuffle'] is Map<String, dynamic>
+        ? PlayShuffle.fromJson(json['shuffle'] as Map<String, dynamic>)
+        : null,
   );
 
   final SearchResult track;
@@ -32,11 +37,15 @@ class PlayRecord {
   /// Tocada a partir desta playlist (ordem da Biblioteca).
   final String? playlistId;
 
+  /// Tocada no aleatório: a seed e a origem dela ("Aleatórios recentes").
+  final PlayShuffle? shuffle;
+
   Map<String, dynamic> toJson() => {
     'client_id': clientId,
     'played_at': playedAt.toUtc().toIso8601String(),
     'track': track.toJson(),
     'playlist_id': ?playlistId,
+    'shuffle': ?shuffle?.toJson(),
   };
 
   /// UUID v4 (sem pacote extra).

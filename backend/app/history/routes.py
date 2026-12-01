@@ -11,12 +11,17 @@ from pydantic import BaseModel, Field
 from app.auth.dependencies import CurrentUser, current_user
 from app.core.db import get_pool
 from app.tracks import service as tracks_service
+from app.shuffle import routes as shuffle
 from app.tracks.models import PlayRequest
 
 logger = logging.getLogger("bergastream.history")
 router = APIRouter(prefix="/api", tags=["history"])
 
 _MAX_BATCH = 500
+
+
+class PlayShuffle(shuffle.SeedOrigin):
+    seed: str = Field(pattern=r"^[0-9a-f]{16}$")
 
 
 class Play(BaseModel):
@@ -26,6 +31,9 @@ class Play(BaseModel):
     track: PlayRequest
     # Tocada a partir de uma playlist (ordem da Biblioteca).
     playlist_id: uuid.UUID | None = None
+    # Tocada no aleatório: a seed e a origem dela. Vem junto com a
+    # reprodução para que a fila offline também registre a seed.
+    shuffle: PlayShuffle | None = None
 
 
 class PlayBatch(BaseModel):
@@ -79,12 +87,17 @@ async def record(body: PlayBatch, user: CurrentUser = Depends(current_user)):
         except Exception as exc:
             logger.warning("[history] faixa não registrada %s: %s", play.track.title, exc)
             continue
-        status = await pool.execute(
-            # Playlist apagada nesse meio-tempo: registra sem ela.
-            """INSERT INTO play_history (user_id, track_id, client_id, played_at, playlist_id)
-               VALUES ($1, $2, $3, $4, (SELECT id FROM playlists WHERE id = $5))
-               ON CONFLICT (client_id) DO NOTHING""",
-            user.id, result.track_id, play.client_id, play.played_at, play.playlist_id)
+        seed = play.shuffle.seed if play.shuffle else None
+        async with pool.acquire() as conn:
+            if play.shuffle:
+                await shuffle.upsert(conn, user.id, play.shuffle.seed, play.shuffle, play.played_at)
+            status = await conn.execute(
+                # Playlist apagada nesse meio-tempo: registra sem ela.
+                """INSERT INTO play_history (user_id, track_id, client_id, played_at, playlist_id,
+                                             shuffle_seed)
+                   VALUES ($1, $2, $3, $4, (SELECT id FROM playlists WHERE id = $5), $6)
+                   ON CONFLICT (client_id) DO NOTHING""",
+                user.id, result.track_id, play.client_id, play.played_at, play.playlist_id, seed)
         if status.endswith(" 1"):
             accepted += 1
         else:
