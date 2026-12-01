@@ -171,7 +171,9 @@ class CarLibrary {
     // O aleatório da playlist vale também no carro. Tocar a playlist (e não
     // uma música dela) com ele ligado começa por uma sorteada: antes sempre
     // começava pela primeira e seguia o aleatório que estivesse no player.
-    final shuffle = _ref.read(playlistShuffleProvider(detail.id));
+    final shuffle = await _ref
+        .read(playlistShuffleProvider(detail.id).notifier)
+        .load();
     final pickedTrack = mediaId.startsWith(_trackPrefix);
     await player.playList(
       [for (final t in detail.tracks) t.asResult],

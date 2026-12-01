@@ -11,8 +11,18 @@ Future<bool> systemShare(String text) async {
   }
   try {
     await web.window.navigator.share(data).toDart;
-  } on Object {
-    // Fechou a central sem escolher: conta como aberta (não copia por cima).
+    return true;
+  } on Object catch (e) {
+    // Fechou a central sem escolher: ela abriu (não copia por cima). Outro
+    // erro (ex.: NotAllowedError, quando o navegador recusa) cai em copiar.
+    return isAbort(e);
   }
-  return true;
+}
+
+/// A promessa do `navigator.share` foi rejeitada com AbortError.
+bool isAbort(Object error) {
+  if (error case final JSObject js when js.isA<web.DOMException>()) {
+    return (js as web.DOMException).name == 'AbortError';
+  }
+  return error.toString().contains('AbortError');
 }

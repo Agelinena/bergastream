@@ -19,18 +19,34 @@ class PlaylistShuffle extends Notifier<bool> {
 
   KeyValueStore get _store => ref.read(keyValueStoreProvider);
 
+  /// Termina quando o valor salvo foi lido. Quem decide na hora (o carro,
+  /// que costuma abrir o app do zero) espera por ele: antes disso o valor
+  /// é `false`.
+  late Future<void> ready;
+
   @override
   bool build() {
-    _load();
+    _changed = false;
+    ready = _load();
     return false;
   }
 
+  /// Mudado antes de a leitura terminar: o valor novo vale.
+  bool _changed = false;
+
   Future<void> _load() async {
     final saved = await _store.read(_key);
-    if (saved != null && ref.mounted) state = saved == 'true';
+    if (saved != null && ref.mounted && !_changed) state = saved == 'true';
+  }
+
+  /// O valor salvo, esperando a leitura.
+  Future<bool> load() async {
+    await ready;
+    return state;
   }
 
   Future<void> set(bool value) async {
+    _changed = true;
     state = value;
     await _store.write(_key, '$value');
   }

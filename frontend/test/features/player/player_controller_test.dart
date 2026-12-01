@@ -366,10 +366,8 @@ void main() {
       expect(handler.playbackState.value.playing, isFalse);
     });
 
-    test('"pause" do sistema com a música pausada não a faz tocar', () async {
-      // Bug: play e pause da notificação alternavam. O Android, fones e o
-      // carro mandam "pause" em várias situações (outro app tocou,
-      // Bluetooth caiu); já pausado, isso fazia a música tocar sozinha.
+    /// Player com a notificação do Android ([BergaAudioHandler]).
+    (ProviderContainer, BergaAudioHandler) withHandler() {
       final handler = BergaAudioHandler();
       final c = ProviderContainer(
         overrides: [
@@ -394,6 +392,14 @@ void main() {
         ],
       );
       addTearDown(c.dispose);
+      return (c, handler);
+    }
+
+    test('"pause" do sistema com a música pausada não a faz tocar', () async {
+      // Bug: play e pause da notificação alternavam. O Android, fones e o
+      // carro mandam "pause" em várias situações (outro app tocou,
+      // Bluetooth caiu); já pausado, isso fazia a música tocar sozinha.
+      final (c, handler) = withHandler();
       final ctl = c.read(playerProvider.notifier);
       await ctl.playList(abc, 0, context: 'Busca');
       await ctl.togglePlay();
@@ -412,6 +418,48 @@ void main() {
       await pumpEventQueue();
       expect(c.read(playerProvider).status, PlaybackStatus.tocando);
     });
+
+    test(
+      '"pause" do sistema durante o carregamento: carrega e fica pausado',
+      () async {
+        // Ex.: o Bluetooth cai enquanto a música prepara no servidor; antes,
+        // ao terminar de carregar ela tocava no alto-falante.
+        final (c, handler) = withHandler();
+        final ctl = c.read(playerProvider.notifier);
+        repo.gate = Completer<void>();
+        final loading = ctl.playList(abc, 0, context: 'Busca');
+        await pumpEventQueue();
+        expect(c.read(playerProvider).status, PlaybackStatus.preparando);
+        await handler.pause();
+        repo.gate!.complete();
+        await loading;
+        await pumpEventQueue();
+        expect(c.read(playerProvider).status, PlaybackStatus.pausado);
+        expect(engine.playing, isFalse);
+        // A próxima carrega e toca normalmente.
+        await ctl.next();
+        await pumpEventQueue();
+        expect(c.read(playerProvider).status, PlaybackStatus.tocando);
+      },
+    );
+
+    test(
+      'limpar dos recentes: pausa e encerra o serviço, sem matar o app',
+      () async {
+        // O processo continua (o Android Auto usa o mesmo serviço de mídia).
+        final (c, handler) = withHandler();
+        final ctl = c.read(playerProvider.notifier);
+        await ctl.playList(abc, 0, context: 'Busca');
+        await handler.onTaskRemoved();
+        await pumpEventQueue();
+        expect(c.read(playerProvider).status, PlaybackStatus.pausado);
+        expect(engine.playing, isFalse);
+        expect(
+          handler.playbackState.value.processingState,
+          AudioProcessingState.idle,
+        );
+      },
+    );
 
     test('depois de 5 s adianta as 2 próximas (fila média), uma vez', () async {
       await controller().playList([...abc, song('D')], 0, context: 'Busca');

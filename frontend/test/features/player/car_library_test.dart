@@ -129,6 +129,26 @@ void main() {
     expect(state.playlistId, 'p1');
   });
 
+  test(
+    'aleatório da playlist vale no carro, mesmo com o app recém-aberto',
+    () async {
+      // Salvo no aparelho, ainda não lido por ninguém (app aberto pelo
+      // carro): antes, o carro lia `false` e tocava da primeira, em ordem.
+      (container.read(keyValueStoreProvider) as MemoryKeyValueStore)
+              .values['playlist.shuffle.p1'] =
+          'true';
+      final firsts = <String>{};
+      for (var i = 0; i < 40; i++) {
+        await car().play('playlist:p1');
+        final state = container.read(playerProvider);
+        expect(state.shuffle, isTrue);
+        expect(state.upNext, hasLength(2));
+        firsts.add(state.current!.track.title);
+      }
+      expect(firsts, hasLength(greaterThan(1)), reason: 'começa sorteada');
+    },
+  );
+
   test('busca por voz toca a primeira e começa a rádio', () async {
     await car().search('queen');
     final state = container.read(playerProvider);

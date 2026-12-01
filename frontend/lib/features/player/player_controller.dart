@@ -296,6 +296,10 @@ class PlayerController extends Notifier<PlayerState> {
 
   /// Fade de fim de música em andamento (troca com fade).
   bool _fadingOut = false;
+
+  /// "Pause" do sistema chegou com a música carregando: ao terminar de
+  /// carregar, fica pausada em vez de tocar.
+  bool _pauseWhenReady = false;
   Timer? _idleTimer;
 
   /// Pico real máximo depois de subir uma música baixa (dBTP). Um pouco
@@ -1206,10 +1210,8 @@ class PlayerController extends Notifier<PlayerState> {
       case PlaybackStatus.tocando:
         // Mostra pausado já; o som desce em pauseFadeMs e aí o motor para.
         _publish(status: PlaybackStatus.pausado);
-        await _fadeTo(0, _prefs.pauseFadeMs);
-        // Pausa mesmo se outro fade cancelou este (senão o motor seguiria
-        // tocando sem som). Só não pausa se a pessoa já apertou play.
-        if (state.status == PlaybackStatus.pausado) {
+        final faded = await _fadeTo(0, _prefs.pauseFadeMs);
+        if (faded && state.status == PlaybackStatus.pausado) {
           await _own(_engine.pause);
         }
       case PlaybackStatus.pausado:
@@ -1647,6 +1649,7 @@ class PlayerController extends Notifier<PlayerState> {
     _needsLoad = false;
     _resumeAt = null;
     final generation = ++_generation;
+    _pauseWhenReady = false;
     _counted = false;
     _duration = null;
     _streamTrackId = null;
@@ -1778,6 +1781,14 @@ class PlayerController extends Notifier<PlayerState> {
     final group = _group;
     final at = group?.position ?? startAt;
     if (at != null && at > Duration.zero) await _engine.seek(at);
+    if (_pauseWhenReady && group == null) {
+      // "Pause" do sistema durante o carregamento (ex.: o Bluetooth caiu):
+      // carrega, mas não toca.
+      _pauseWhenReady = false;
+      _publish(status: PlaybackStatus.pausado);
+      unawaited(_save());
+      return;
+    }
     if (group == null || group.shouldPlay) {
       // Troca com fade: começa do silêncio e sobe em trackFadeMs.
       final fadeMs = _prefs.trackFadeMs;
@@ -1915,18 +1926,19 @@ class PlayerController extends Notifier<PlayerState> {
   }
 
   /// App limpo dos recentes (Android): para, guarda o ponto para retomar ao
-  /// abrir de novo, tira a notificação e encerra o processo. Sem o `exit`,
-  /// o serviço de mídia mantinha o app vivo em segundo plano.
+  /// abrir de novo e encerra o serviço de mídia (estado "idle": a
+  /// notificação some e o serviço se desliga). O Android libera o processo
+  /// quando ninguém mais o usa. Não usar `exit`: o Android Auto usa o mesmo
+  /// serviço, e matar o processo deixava o carro sem o app (0.8.5 e 0.8.6).
   Future<void> _close() async {
     try {
       await _own(_engine.pause);
       _publish(status: PlaybackStatus.pausado);
       await _save();
-      _notification?.idle();
     } on Object catch (e) {
       debugPrint('Erro ao fechar: $e');
     }
-    if (!kIsWeb) exit(0);
+    _notification?.idle();
   }
 
   void _onNotificationCommand(String command, [Duration? position]) {
@@ -1935,9 +1947,12 @@ class PlayerController extends Notifier<PlayerState> {
       // "pause" ao app em várias situações (outro app começou a tocar,
       // Bluetooth desconectou, Assistente); como os dois alternavam, um
       // "pause" com a música já pausada fazia ela tocar sozinha.
+      // Carregando, o "pause" vale quando terminar de carregar ([_start]).
       case 'play':
+        _pauseWhenReady = false;
         if (!state.isPlaying) unawaited(togglePlay());
       case 'pause':
+        if (state.isPreparing) _pauseWhenReady = true;
         if (state.isPlaying) unawaited(togglePlay());
       case 'next':
         unawaited(next());
