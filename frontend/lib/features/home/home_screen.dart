@@ -14,6 +14,7 @@ import '../auth/session.dart';
 import '../player/player_controller.dart';
 import '../player/player_texts.dart';
 import '../player/track_menu.dart';
+import '../insights/recap_banner.dart';
 import 'greeting.dart';
 import 'home_providers.dart';
 
@@ -42,6 +43,7 @@ class HomeScreen extends ConsumerWidget {
         children: [
           Text(greetingFor(now ?? DateTime.now()), style: mu),
           const ScreenTitle('Seu som'),
+          const RecapBanner(),
           if (data == null)
             Text(
               stats.isLoading && online ? 'Carregando…' : AuthTexts.emptyHome,
@@ -82,6 +84,17 @@ class HomeScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => context.go(AppRoutes.insights),
+          icon: Icon(Icons.bar_chart, color: c.gr),
+          label: Text(
+            'Todas as estatísticas e retrospectivas',
+            style: BergaText.secondary.copyWith(color: c.gr),
+          ),
+        ),
       ),
       if (s.isEmpty)
         Padding(

@@ -115,3 +115,23 @@ class PlayShuffle {
 
   Map<String, dynamic> toJson() => {'seed': seed, ...origin.toJson()};
 }
+
+/// Tempo de uma reprodução, para as estatísticas.
+///
+/// - Ao contar (30 s ou a metade): [clientId] novo e o tempo até ali.
+/// - Ao sair da música: o mesmo [clientId] com o tempo final ([update]); o
+///   servidor só atualiza os segundos.
+/// - Pulada antes de contar: [skipped] (fica fora do histórico).
+class PlayTiming {
+  const PlayTiming({
+    required this.clientId,
+    required this.listenedSeconds,
+    this.update = false,
+    this.skipped = false,
+  });
+
+  final String clientId;
+  final int listenedSeconds;
+  final bool update;
+  final bool skipped;
+}

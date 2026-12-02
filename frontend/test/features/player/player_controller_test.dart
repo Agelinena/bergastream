@@ -29,6 +29,7 @@ void main() {
   late List<String> recorded;
   late List<String?> recordedPlaylists;
   late List<String?> recordedSeeds;
+  late List<PlayTiming> timings;
   late FakeShuffleSeedRepository seeds;
   late ProviderContainer container;
 
@@ -41,6 +42,7 @@ void main() {
     recorded = [];
     recordedPlaylists = [];
     recordedSeeds = [];
+    timings = [];
     seeds = FakeShuffleSeedRepository();
     container = ProviderContainer(
       overrides: [
@@ -59,7 +61,15 @@ void main() {
           SearchResult t, {
           String? playlistId,
           PlayShuffle? shuffle,
+          PlayTiming? timing,
         }) {
+          // Tempo final e pulos ficam à parte (os testes de reprodução
+          // contam só as reproduções).
+          if (timing != null && (timing.update || timing.skipped)) {
+            timings.add(timing);
+            return;
+          }
+          if (timing != null) timings.add(timing);
           recorded.add(t.title);
           recordedPlaylists.add(playlistId);
           recordedSeeds.add(shuffle?.seed);
@@ -284,7 +294,12 @@ void main() {
           ),
         ),
         playRecorderProvider.overrideWithValue(
-          (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
+          (
+            SearchResult t, {
+            String? playlistId,
+            PlayShuffle? shuffle,
+            PlayTiming? timing,
+          }) {},
         ),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),
@@ -330,6 +345,43 @@ void main() {
       expect(container.read(playlistShuffleProvider('p1')), isTrue);
     },
   );
+
+  group('tempo ouvido', () {
+    test(
+      'conta com o tempo até ali, manda o final ao sair e registra pulos',
+      () async {
+        await controller().playList(abc, 0, context: 'Busca');
+        engine.emitDuration(const Duration(minutes: 4));
+        for (var s = 0; s <= 40; s++) {
+          engine.emitPosition(Duration(seconds: s));
+        }
+        // Buscar para a frente não conta como ouvido.
+        engine.emitPosition(const Duration(seconds: 200));
+        await pumpEventQueue();
+        expect(recorded, ['A']);
+        final counted = timings.single;
+        expect(counted.listenedSeconds, 30);
+
+        await controller().next();
+        await pumpEventQueue();
+        final update = timings[1];
+        expect((update.update, update.clientId), (true, counted.clientId));
+        expect(update.listenedSeconds, 40);
+
+        // B: 10 s e pula.
+        engine.emitDuration(const Duration(minutes: 4));
+        for (var s = 0; s <= 10; s++) {
+          engine.emitPosition(Duration(seconds: s));
+        }
+        await pumpEventQueue();
+        await controller().next();
+        await pumpEventQueue();
+        final skip = timings.last;
+        expect((skip.skipped, skip.listenedSeconds), (true, 10));
+        expect(recorded, ['A'], reason: 'pulo não é reprodução');
+      },
+    );
+  });
 
   group('modo seed', () {
     test(
@@ -407,7 +459,12 @@ void main() {
             ),
           ),
           playRecorderProvider.overrideWithValue(
-            (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
+            (
+              SearchResult t, {
+              String? playlistId,
+              PlayShuffle? shuffle,
+              PlayTiming? timing,
+            }) {},
           ),
           mediaNotificationProvider.overrideWithValue(handler),
           localDatabaseProvider.overrideWithValue(null),
@@ -452,7 +509,12 @@ void main() {
             ),
           ),
           playRecorderProvider.overrideWithValue(
-            (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
+            (
+              SearchResult t, {
+              String? playlistId,
+              PlayShuffle? shuffle,
+              PlayTiming? timing,
+            }) {},
           ),
           mediaNotificationProvider.overrideWithValue(handler),
           localDatabaseProvider.overrideWithValue(null),
@@ -688,7 +750,12 @@ void main() {
             ),
           ),
           playRecorderProvider.overrideWithValue(
-            (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
+            (
+              SearchResult t, {
+              String? playlistId,
+              PlayShuffle? shuffle,
+              PlayTiming? timing,
+            }) {},
           ),
           localDatabaseProvider.overrideWithValue(null),
           appPlatformProvider.overrideWithValue(const AppPlatform.app()),

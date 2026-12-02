@@ -11,6 +11,11 @@ baixa a música uma vez e guarda na sua máquina.
 - **Rádio:** tocar uma música da busca monta uma rádio de parecidas, cruzando YouTube Music,
   Last.fm, Deezer e ListenBrainz.
 - **Playlists** compartilhadas entre pessoas, com capa, e **sincronização** entre aparelhos.
+- **Estatísticas e retrospectivas:** qualquer período (mês, ano, anos anteriores, intervalo livre),
+  com filtros por playlist, artista e álbum, gráficos por mês, dia e hora, gêneros e décadas. A
+  retrospectiva mensal (no dia 1º) e a anual (a partir de 1º de dezembro) vêm em telas tipo stories,
+  com quiz, corrida dos artistas, gêmeo musical e fãs no servidor; cada tela vira imagem 1080×1920
+  para compartilhar, e a anual cria a playlist "Top 100".
 - **Aleatório com seed:** cada aleatório ganha um código que define a ordem (igual em todos os
   aparelhos). Em Ajustes → "Aleatórios recentes" dá para ver o que tocou e tocar de novo a mesma
   ordem; somem em 30 dias, menos os favoritos.

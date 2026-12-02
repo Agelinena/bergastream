@@ -5,6 +5,7 @@ import 'package:bergastream/app/router.dart';
 import 'package:bergastream/app/routes.dart';
 import 'package:bergastream/core/platform/app_platform.dart';
 import 'package:bergastream/core/storage/key_value_store.dart';
+import 'package:bergastream/data/repositories/insights_repository.dart';
 import 'package:bergastream/data/repositories/shuffle_seed_repository.dart';
 import 'package:bergastream/data/repositories/auth_repository.dart';
 import 'package:bergastream/data/repositories/fake_auth_repository.dart';
@@ -103,6 +104,7 @@ Future<ProviderContainer> pumpBergastream(
   FileFetcher? fetcher,
   HistoryRepository? history,
   ShuffleSeedRepository? seeds,
+  InsightsRepository? insights,
   ServerPing? ping,
   UpdateTarget? updateTarget,
   FakeUpdateRepository? updates,
@@ -172,6 +174,9 @@ Future<ProviderContainer> pumpBergastream(
       ),
       shuffleSeedRepositoryProvider.overrideWithValue(
         seeds ?? FakeShuffleSeedRepository(),
+      ),
+      insightsRepositoryProvider.overrideWithValue(
+        insights ?? FakeInsightsRepository(),
       ),
       catalogRepositoryProvider.overrideWithValue(
         catalog ?? FakeCatalogRepository(),

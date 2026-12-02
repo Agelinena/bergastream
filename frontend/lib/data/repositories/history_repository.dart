@@ -18,6 +18,8 @@ class PlayRecord {
     String? clientId,
     this.playlistId,
     this.shuffle,
+    this.listenedSeconds,
+    this.skipped = false,
   }) : clientId = clientId ?? newClientId();
 
   factory PlayRecord.fromJson(Map<String, dynamic> json) => PlayRecord(
@@ -28,6 +30,8 @@ class PlayRecord {
     shuffle: json['shuffle'] is Map<String, dynamic>
         ? PlayShuffle.fromJson(json['shuffle'] as Map<String, dynamic>)
         : null,
+    listenedSeconds: (json['listened_seconds'] as num?)?.toInt(),
+    skipped: json['skipped'] as bool? ?? false,
   );
 
   final SearchResult track;
@@ -40,12 +44,20 @@ class PlayRecord {
   /// Tocada no aleatório: a seed e a origem dela ("Aleatórios recentes").
   final PlayShuffle? shuffle;
 
+  /// Segundos realmente ouvidos (nulo nas versões antigas do app).
+  final int? listenedSeconds;
+
+  /// Pulada antes de contar: o servidor guarda à parte (não é reprodução).
+  final bool skipped;
+
   Map<String, dynamic> toJson() => {
     'client_id': clientId,
     'played_at': playedAt.toUtc().toIso8601String(),
     'track': track.toJson(),
     'playlist_id': ?playlistId,
     'shuffle': ?shuffle?.toJson(),
+    'listened_seconds': ?listenedSeconds,
+    if (skipped) 'skipped': true,
   };
 
   /// UUID v4 (sem pacote extra).

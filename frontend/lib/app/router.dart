@@ -24,6 +24,8 @@ import 'not_found_screen.dart';
 import 'routes.dart';
 import '../features/account/admin_users_screen.dart';
 import '../features/admin/failures_screen.dart';
+import '../features/insights/insights_screen.dart';
+import '../features/insights/recap/recap_screen.dart';
 import '../features/shuffle/shuffle_history_screen.dart';
 
 /// Tela em que o app abre (os testes podem trocar).
@@ -62,7 +64,15 @@ final routerProvider = Provider<GoRouter>((ref) {
   GoRoute tab(String path, Widget Function() screen) => GoRoute(
     path: path,
     builder: (_, _) => screen(),
-    routes: path == AppRoutes.settings
+    routes: path == AppRoutes.home
+        ? [
+            ...catalog(),
+            GoRoute(
+              path: 'estatisticas',
+              builder: (_, _) => const InsightsScreen(),
+            ),
+          ]
+        : path == AppRoutes.settings
         ? [
             GoRoute(
               path: 'downloads',
@@ -97,6 +107,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       // `#/` (hash vazio) e a raiz do site abrem o Início.
       GoRoute(path: '/', redirect: (_, _) => AppRoutes.home),
       GoRoute(path: AppRoutes.login, builder: (_, _) => const LoginScreen()),
+      // Retrospectiva em tela cheia (fora das abas: sem player embaixo).
+      GoRoute(
+        path: '/retrospectiva/:year',
+        builder: (_, s) => RecapScreen(
+          year: int.tryParse(s.pathParameters['year']!) ?? 0,
+          household: s.uri.queryParameters['casa'] == '1',
+        ),
+        routes: [
+          GoRoute(
+            path: ':month',
+            builder: (_, s) => RecapScreen(
+              year: int.tryParse(s.pathParameters['year']!) ?? 0,
+              month: int.tryParse(s.pathParameters['month']!),
+              household: s.uri.queryParameters['casa'] == '1',
+            ),
+          ),
+        ],
+      ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, navigationShell) =>
             AppShell(navigationShell: navigationShell),

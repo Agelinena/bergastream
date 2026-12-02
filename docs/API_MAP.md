@@ -159,7 +159,7 @@ resultado guardado. Detalhes em `backend/app/playlists/ops.py`.
 
 | Endpoint | Corpo / resposta |
 |---|---|
-| `POST /api/history` | `{"plays": [{"client_id": uuid, "played_at", "track": SearchResult}]}` — idempotente por `client_id` (os apps reenviam o que tocou offline) |
+| `POST /api/history` | `{"plays": [{"client_id": uuid, "played_at", "track": SearchResult, "listened_seconds"?, "skipped"?, "playlist_id"?, "shuffle"?}]}` — idempotente por `client_id` (os apps reenviam o que tocou offline; o mesmo `client_id` de novo só atualiza `listened_seconds`). `skipped: true` vai para `play_skips` |
 | `GET /api/me/stats` | `Stats`: `month`, `seconds_month`, `distinct_tracks_month`, `plays_month`, `top_artists`, `top_tracks`, `top_albums` |
 
 ---
@@ -182,6 +182,23 @@ do último uso, menos as favoritas.
 `origin_kind` é `playlist` (id da playlist) ou `album` (`<provider>:<id do álbum>`). Em
 `POST /api/history`, cada reprodução pode levar `shuffle: {seed, origin_kind, origin_id,
 origin_name}`; assim a fila offline também registra a seed.
+
+### Estatísticas e retrospectivas (`app/stats`)
+
+Saem de `play_history` (cada reprodução contada: 30 s ou a metade) e `play_skips` (puladas antes de
+contar). O app manda `listened_seconds` ao contar e de novo, com o mesmo `client_id`, ao sair da
+música (o servidor só atualiza o tempo); as reproduções antigas, sem ele, usam a duração e vêm
+marcadas `estimated`. O worker completa as faixas ouvidas com o ano do primeiro lançamento
+(MusicBrainz; Deezer de reserva) e os artistas com gêneros (Last.fm, se houver `LASTFM_API_KEY`)
+e foto (Deezer). Os dias, horas e meses saem no fuso `tz` (IANA) que o app manda.
+
+| Pedido | Para quê |
+|---|---|
+| `GET /api/me/statistics?from=&to=&tz=&playlist_id=&artist=&album=&limit=` | Qualquer período (dias inteiros, `to` incluído): totais e comparação com o período anterior, tops (músicas, artistas, álbuns, playlists, gêneros), por mês/dia da semana/hora, maior dia, sequência de dias, primeira música, descobertas e décadas |
+| `GET /api/me/recaps?tz=` | Retrospectivas disponíveis: mensais de meses fechados e a anual a partir de 1º de dezembro (`final: false` até 31/12) |
+| `GET /api/me/recap/{ano}[/{mês}]?tz=` | Retrospectiva: o resumo e mais a corrida dos 5 artistas mês a mês (anual), a máquina do tempo (anos anteriores), o tipo de ouvinte, a posição de fã no servidor e o gêmeo musical |
+| `GET /api/server/recap/{ano}[/{mês}]?tz=` | Retrospectiva da casa (todo o servidor) |
+| `POST /api/me/recap/{ano}/playlist?month=&tz=` | Cria a playlist "Top 100" do período |
 
 ## 8. Autenticação
 

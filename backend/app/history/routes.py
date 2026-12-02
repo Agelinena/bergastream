@@ -34,6 +34,12 @@ class Play(BaseModel):
     # Tocada no aleatório: a seed e a origem dela. Vem junto com a
     # reprodução para que a fila offline também registre a seed.
     shuffle: PlayShuffle | None = None
+    # Segundos realmente ouvidos. O app manda a reprodução ao contar (30 s ou
+    # a metade) e de novo, com o mesmo client_id, ao sair da música: o
+    # segundo envio só atualiza o tempo.
+    listened_seconds: int | None = Field(default=None, ge=0, le=24 * 3600)
+    # Pulada antes de contar: vai para play_skips, não para o histórico.
+    skipped: bool = False
 
 
 class PlayBatch(BaseModel):
@@ -87,18 +93,38 @@ async def record(body: PlayBatch, user: CurrentUser = Depends(current_user)):
         except Exception as exc:
             logger.warning("[history] faixa não registrada %s: %s", play.track.title, exc)
             continue
+        if play.skipped:
+            status = await pool.execute(
+                """INSERT INTO play_skips (user_id, track_id, client_id, skipped_at,
+                                           listened_seconds, playlist_id)
+                   VALUES ($1, $2, $3, $4, coalesce($5, 0), (SELECT id FROM playlists WHERE id = $6))
+                   ON CONFLICT (client_id) DO NOTHING""",
+                user.id, result.track_id, play.client_id, play.played_at,
+                play.listened_seconds, play.playlist_id)
+            if status.endswith(" 1"):
+                accepted += 1
+            else:
+                duplicates += 1
+            continue
         seed = play.shuffle.seed if play.shuffle else None
         async with pool.acquire() as conn:
             if play.shuffle:
                 await shuffle.upsert(conn, user.id, play.shuffle.seed, play.shuffle, play.played_at)
-            status = await conn.execute(
-                # Playlist apagada nesse meio-tempo: registra sem ela.
+            inserted = await conn.fetchval(
+                # Playlist apagada nesse meio-tempo: registra sem ela. O mesmo
+                # client_id de novo (fila offline, ou o tempo final ouvido) só
+                # atualiza o tempo, e só da própria pessoa.
                 """INSERT INTO play_history (user_id, track_id, client_id, played_at, playlist_id,
-                                             shuffle_seed)
-                   VALUES ($1, $2, $3, $4, (SELECT id FROM playlists WHERE id = $5), $6)
-                   ON CONFLICT (client_id) DO NOTHING""",
-                user.id, result.track_id, play.client_id, play.played_at, play.playlist_id, seed)
-        if status.endswith(" 1"):
+                                             shuffle_seed, listened_seconds)
+                   VALUES ($1, $2, $3, $4, (SELECT id FROM playlists WHERE id = $5), $6, $7)
+                   ON CONFLICT (client_id) DO UPDATE
+                      SET listened_seconds = greatest(play_history.listened_seconds,
+                                                      excluded.listened_seconds)
+                      WHERE play_history.user_id = excluded.user_id
+                   RETURNING (xmax = 0)""",
+                user.id, result.track_id, play.client_id, play.played_at, play.playlist_id, seed,
+                play.listened_seconds)
+        if inserted:
             accepted += 1
         else:
             duplicates += 1

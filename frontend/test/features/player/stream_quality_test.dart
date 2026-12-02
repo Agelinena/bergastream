@@ -47,7 +47,12 @@ void main() {
           ),
         ),
         playRecorderProvider.overrideWithValue(
-          (SearchResult t, {String? playlistId, PlayShuffle? shuffle}) {},
+          (
+            SearchResult t, {
+            String? playlistId,
+            PlayShuffle? shuffle,
+            PlayTiming? timing,
+          }) {},
         ),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),

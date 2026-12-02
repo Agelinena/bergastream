@@ -102,8 +102,11 @@ async def main_loop() -> None:
     pool = await create_pool()
     logger.info("[worker] iniciado (max_concurrent=%d)", MAX_CONCURRENT)
     from app.quality.upgrader import run_forever as upgrade_forever
+    from app.stats.enrich import run_forever as enrich_forever
     background = [asyncio.create_task(upgrade_forever(pool, redis)),
-                  asyncio.create_task(spotify_watch(redis))]
+                  asyncio.create_task(spotify_watch(redis)),
+                  # Ano de lançamento e gêneros das faixas ouvidas (estatísticas).
+                  asyncio.create_task(enrich_forever(pool))]
     active_tasks = set()
     low_tasks = set()  # downloads de playlist (prioridade 3) em andamento
     def _clean(t): active_tasks.discard(t); low_tasks.discard(t)

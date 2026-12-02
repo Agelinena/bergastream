@@ -112,8 +112,16 @@ void main() {
     await settleDb(tester);
     engine.emitPosition(const Duration(seconds: 40));
     await settleDb(tester);
-    final pending = await db.pendingPlaysInOrder();
-    expect(pending, hasLength(1));
-    expect(jsonDecode(pending.single.trackJson)['client_id'], isNotEmpty);
+    final pending = [
+      for (final p in await db.pendingPlaysInOrder())
+        jsonDecode(p.trackJson) as Map<String, dynamic>,
+    ];
+    // O tempo final da anterior (mesmo client_id: o servidor só atualiza
+    // os segundos) e a nova.
+    expect(pending, hasLength(2));
+    expect(pending[0]['client_id'], history.sent.single.clientId);
+    expect(pending[0]['track']['title'], 'Bohemian Rhapsody');
+    expect(pending[1]['track']['title'], 'Outra');
+    expect(pending[1]['client_id'], isNot(pending[0]['client_id']));
   });
 }

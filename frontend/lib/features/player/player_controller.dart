@@ -11,6 +11,7 @@ import '../../core/platform/app_platform.dart';
 import '../../core/storage/key_value_store.dart';
 import '../../data/local/database.dart';
 import '../../data/models/search_result.dart';
+import '../../data/repositories/history_repository.dart';
 import '../../data/repositories/playback_repository.dart';
 import '../../data/repositories/radio_repository.dart';
 import '../../data/repositories/session_repository.dart';
@@ -154,12 +155,14 @@ typedef PlayRecorder =
       SearchResult track, {
       String? playlistId,
       PlayShuffle? shuffle,
+      PlayTiming? timing,
     });
 
 final playRecorderProvider = Provider<PlayRecorder>((ref) {
   final send = ref.watch(playRecorderServiceProvider);
-  return (track, {playlistId, shuffle}) =>
-      unawaited(send(track, playlistId: playlistId, shuffle: shuffle));
+  return (track, {playlistId, shuffle, timing}) => unawaited(
+    send(track, playlistId: playlistId, shuffle: shuffle, timing: timing),
+  );
 });
 
 /// Posição atual da faixa (separada do estado para não redesenhar tudo).
@@ -453,6 +456,68 @@ class PlayerController extends Notifier<PlayerState> {
 
   /// Último ponto visto da faixa (o motor zera a posição ao terminar).
   Duration _lastPosition = Duration.zero;
+
+  // ── Tempo ouvido (estatísticas) ─────────────────────────────
+
+  /// Tempo realmente ouvido da faixa atual: a soma dos avanços da posição
+  /// enquanto toca. Buscar para a frente (salto > 3 s) não conta.
+  Duration _listened = Duration.zero;
+  Duration? _lastTick;
+
+  /// Faixa cujo tempo está sendo medido.
+  QueueItem? _listening;
+
+  /// A reprodução já contada da faixa atual (para mandar o tempo final).
+  ({QueueItem item, String clientId, String? playlistId, PlayShuffle? shuffle})?
+  _counting;
+
+  void _trackListened(Duration position) {
+    final last = _lastTick;
+    _lastTick = position;
+    if (last == null) return;
+    final delta = position - last;
+    if (delta > Duration.zero && delta <= const Duration(seconds: 3)) {
+      _listened += delta;
+    }
+  }
+
+  /// Saiu da faixa (outra música, fim da fila, repetir, fechar): manda o
+  /// tempo final da reprodução contada, ou o pulo se ela não chegou a contar.
+  void _finishListening() {
+    final item = _listening;
+    final counting = _counting;
+    final seconds = _listened.inSeconds;
+    _listening = null;
+    _counting = null;
+    _listened = Duration.zero;
+    _lastTick = null;
+    if (item == null || _remote != null) return;
+    final record = ref.read(playRecorderProvider);
+    if (counting != null && identical(counting.item, item)) {
+      record(
+        item.track,
+        playlistId: counting.playlistId,
+        shuffle: counting.shuffle,
+        timing: PlayTiming(
+          clientId: counting.clientId,
+          listenedSeconds: seconds,
+          update: true,
+        ),
+      );
+    } else if (seconds >= 1) {
+      record(
+        item.track,
+        playlistId: _playlistTracks.contains(item.track.id)
+            ? _playlistId
+            : null,
+        timing: PlayTiming(
+          clientId: PlayRecord.newClientId(),
+          listenedSeconds: seconds,
+          skipped: true,
+        ),
+      );
+    }
+  }
 
   /// Retomadas do stream nesta faixa (cortado no meio).
   int _streamResumes = 0;
@@ -1594,13 +1659,16 @@ class PlayerController extends Notifier<PlayerState> {
     _announceSeed();
     if (item == null) {
       // Acabou tudo: para no fim (Seção 7.2).
+      _finishListening();
       await _own(_engine.pause);
       await _engine.seek(Duration.zero);
       _publish(status: PlaybackStatus.parado);
       return;
     }
     if (ended && identical(item, state.current)) {
-      // Repetir uma faixa.
+      // Repetir uma faixa: cada volta é uma reprodução.
+      _finishListening();
+      _listening = item;
       _counted = false;
       _lastPosition = Duration.zero;
       _fadingOut = false;
@@ -1761,6 +1829,8 @@ class PlayerController extends Notifier<PlayerState> {
     _resumeAt = null;
     final generation = ++_generation;
     _pauseWhenReady = false;
+    _finishListening();
+    _listening = item;
     _counted = false;
     _duration = null;
     _streamTrackId = null;
@@ -1934,22 +2004,37 @@ class PlayerController extends Notifier<PlayerState> {
       unawaited(_save(position: position));
     }
     final item = state.current;
-    if (item == null || _counted || state.status != PlaybackStatus.tocando) {
+    if (item == null || state.status != PlaybackStatus.tocando) {
+      _lastTick = null;
       return;
     }
+    _trackListened(position);
     final duration = _duration;
     final half = duration == null ? null : duration * 0.5;
-    if (position >= const Duration(seconds: 30) ||
-        (half != null && half > Duration.zero && position >= half)) {
+    if (!_counted &&
+        (position >= const Duration(seconds: 30) ||
+            (half != null && half > Duration.zero && position >= half))) {
       _counted = true;
       _radioListened(item.track);
       final shuffle = _shuffleOf(item);
+      final playlist = _playlistTracks.contains(item.track.id)
+          ? _playlistId
+          : null;
+      final clientId = PlayRecord.newClientId();
+      _counting = (
+        item: item,
+        clientId: clientId,
+        playlistId: playlist,
+        shuffle: shuffle,
+      );
       ref.read(playRecorderProvider)(
         item.track,
-        playlistId: _playlistTracks.contains(item.track.id)
-            ? _playlistId
-            : null,
+        playlistId: playlist,
         shuffle: shuffle,
+        timing: PlayTiming(
+          clientId: clientId,
+          listenedSeconds: _listened.inSeconds,
+        ),
       );
       if (shuffle != null) {
         unawaited(
@@ -2051,6 +2136,7 @@ class PlayerController extends Notifier<PlayerState> {
   /// quando ninguém mais o usa. Não usar `exit`: o Android Auto usa o mesmo
   /// serviço, e matar o processo deixava o carro sem o app (0.8.5 e 0.8.6).
   Future<void> _close() async {
+    _finishListening();
     try {
       await _own(_engine.pause);
       _publish(status: PlaybackStatus.pausado);

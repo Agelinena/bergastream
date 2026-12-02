@@ -18,6 +18,14 @@ abstract final class AppRoutes {
   /// Aleatórios recentes (modo seed).
   static const shuffleHistory = '$settings/aleatorios';
 
+  /// Estatísticas (de qualquer período) e as retrospectivas.
+  static const insights = '$home/estatisticas';
+
+  /// Retrospectiva em tela cheia: anual, mensal ou da casa.
+  static String recap(int year, {int? month, bool household = false}) =>
+      '/retrospectiva/$year${month == null ? '' : '/$month'}'
+      '${household ? '?casa=1' : ''}';
+
   /// Detalhe da playlist do servidor, "Pessoas" e playlist local.
   static String playlist(String id) => '$library/playlist/$id';
   static String playlistPeople(String id) => '$library/playlist/$id/pessoas';

@@ -50,12 +50,16 @@ final playRecorderServiceProvider =
         SearchResult, {
         String? playlistId,
         PlayShuffle? shuffle,
+        PlayTiming? timing,
       })
     >(
-      (ref) => (track, {playlistId, shuffle}) async {
+      (ref) => (track, {playlistId, shuffle, timing}) async {
         final play = PlayRecord(
           track: track,
           playedAt: DateTime.now(),
+          clientId: timing?.clientId,
+          listenedSeconds: timing?.listenedSeconds,
+          skipped: timing?.skipped ?? false,
           // Playlist ainda não enviada ao servidor (id temporário): sem ela.
           playlistId: playlistId == null || playlistId.startsWith('tmp:')
               ? null

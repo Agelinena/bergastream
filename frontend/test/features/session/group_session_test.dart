@@ -116,7 +116,9 @@ void main() {
             rapidChangeDelay: Duration.zero,
           ),
         ),
-        playRecorderProvider.overrideWithValue((t, {playlistId, shuffle}) {}),
+        playRecorderProvider.overrideWithValue(
+          (t, {playlistId, shuffle, timing}) {},
+        ),
         localDatabaseProvider.overrideWithValue(null),
         appPlatformProvider.overrideWithValue(const AppPlatform.app()),
         keyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),

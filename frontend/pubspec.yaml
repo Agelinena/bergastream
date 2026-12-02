@@ -1,7 +1,7 @@
 name: bergastream
 description: Bergastream, app de streaming musical self-hosted.
 publish_to: none
-version: 0.9.0+900
+version: 0.10.0+1000
 
 environment:
   sdk: ^3.12.0
