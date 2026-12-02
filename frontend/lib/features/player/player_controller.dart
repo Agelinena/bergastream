@@ -311,6 +311,22 @@ class PlayerController extends Notifier<PlayerState> {
   /// Fade de fim de música em andamento (troca com fade).
   bool _fadingOut = false;
 
+  /// Próxima música já carregada no motor reserva (troca cruzada).
+  ({
+    int uid,
+    String? streamTrackId,
+    double? norm,
+    String? quality,
+    String? level,
+  })?
+  _crossReady;
+
+  /// Última próxima que tentou carregar no reserva (uma tentativa por vez).
+  int? _crossTried;
+
+  /// Troca cruzada em andamento.
+  bool _crossing = false;
+
   /// "Pause" do sistema chegou com a música carregando: ao terminar de
   /// carregar, fica pausada em vez de tocar.
   bool _pauseWhenReady = false;
@@ -1820,11 +1836,9 @@ class PlayerController extends Notifier<PlayerState> {
     }
   }
 
-  /// Prepara no servidor, espera ficar pronta e toca (Seção 7.3, item 2).
-  /// Trocar de faixa no meio cancela a anterior ([_generation]).
-  Future<void> _loadCurrent({Duration? startAt, bool auto = false}) async {
-    final item = _queue.current;
-    if (item == null) return;
+  /// Passa a [item] como a faixa atual: zera os contadores da anterior,
+  /// avisa a notificação e o aparelho remoto. Devolve a nova geração.
+  int _enterTrack(QueueItem item, {Duration? startAt, bool auto = false}) {
     _needsLoad = false;
     _resumeAt = null;
     final generation = ++_generation;
@@ -1839,6 +1853,9 @@ class PlayerController extends Notifier<PlayerState> {
     _autoAdvanced = auto;
     if (!auto) _autoSkips = 0;
     _fadingOut = false;
+    // A próxima desta faixa ainda vai ser carregada no reserva.
+    _crossTried = null;
+    _crossReady = null;
     _quality = null;
     _loadedTrackId = item.track.id;
     _output?.describe(item.track);
@@ -1848,7 +1865,6 @@ class PlayerController extends Notifier<PlayerState> {
       }
       _maybeRefillRadio();
     }
-    _publish(status: PlaybackStatus.preparando);
     _prefetchedFor = null;
     _notification?.showTrack(
       id: item.track.id,
@@ -1860,6 +1876,16 @@ class PlayerController extends Notifier<PlayerState> {
           : null,
       coverUrl: item.track.coverUrl,
     );
+    return generation;
+  }
+
+  /// Prepara no servidor, espera ficar pronta e toca (Seção 7.3, item 2).
+  /// Trocar de faixa no meio cancela a anterior ([_generation]).
+  Future<void> _loadCurrent({Duration? startAt, bool auto = false}) async {
+    final item = _queue.current;
+    if (item == null) return;
+    final generation = _enterTrack(item, startAt: startAt, auto: auto);
+    _publish(status: PlaybackStatus.preparando);
     // Pausa (e não "stop"): o serviço de mídia continua ativo na troca.
     await _own(_engine.pause);
 
@@ -2044,13 +2070,156 @@ class PlayerController extends Notifier<PlayerState> {
         );
       }
     }
-    _maybeFadeOut(position);
+    if (!_maybeCrossfade(position)) _maybeFadeOut(position);
     _maybePrefetch(item, position);
     _notification?.showState(
       playing: state.isPlaying,
       loading: state.isPreparing,
       position: position,
     );
+  }
+
+  /// Quanto antes do fade a próxima começa a carregar no motor reserva.
+  static const crossfadeLead = Duration(seconds: 20);
+
+  /// Troca cruzada (como no Spotify): perto do fim, a próxima carrega no
+  /// motor reserva; nos últimos trackFadeMs as duas tocam juntas, a atual
+  /// descendo e a próxima subindo. Devolve se cuidou da troca (senão vale o
+  /// fade simples, [_maybeFadeOut]). Fora do aparelho (Chromecast/TV),
+  /// na sessão ou repetindo uma faixa, não há troca cruzada.
+  bool _maybeCrossfade(Duration position) {
+    if (_crossing) return true;
+    final output = _output;
+    final fadeMs = _prefs.trackFadeMs;
+    final duration = _expectedDuration;
+    final current = _queue.current;
+    final next = _queue.peekNext;
+    if (output == null ||
+        !output.canCrossfade ||
+        fadeMs <= 0 ||
+        duration == null ||
+        _group != null ||
+        _remote != null ||
+        current == null ||
+        next == null ||
+        next.uid == current.uid ||
+        state.status != PlaybackStatus.tocando ||
+        !ref.read(playerTimingsProvider).fades) {
+      return false;
+    }
+    final remaining = (duration - position).inMilliseconds;
+    if (remaining <= 0) return false;
+    if (remaining <= fadeMs + crossfadeLead.inMilliseconds &&
+        _crossTried != next.uid) {
+      _crossTried = next.uid;
+      _crossReady = null;
+      unawaited(_preloadNext(output, next));
+    }
+    if (remaining <= fadeMs && !_fadingOut && _crossReady?.uid == next.uid) {
+      unawaited(_crossfadeInto(output, next, remaining));
+      return true;
+    }
+    return false;
+  }
+
+  /// Carrega [next] no motor reserva (arquivo baixado ou stream pronto).
+  Future<void> _preloadNext(OutputEngine output, QueueItem next) async {
+    final generation = _generation;
+    bool stale() =>
+        generation != _generation ||
+        !ref.mounted ||
+        _queue.peekNext?.uid != next.uid ||
+        !output.canCrossfade;
+    try {
+      final local = await ref
+          .read(localDatabaseProvider)
+          ?.downloadedFor(next.track);
+      if (stale()) return;
+      final path = local?.audioPath;
+      if (path != null && File(path).existsSync()) {
+        await output.preload(path: path);
+        if (stale()) return;
+        _crossReady = (
+          uid: next.uid,
+          streamTrackId: null,
+          norm: null,
+          quality: local?.qualityLabel,
+          level: null,
+        );
+        return;
+      }
+      if (!ref.read(sessionProvider).canUseServer) return;
+      final timings = ref.read(playerTimingsProvider);
+      final prepared = await _repository.prepare(next.track);
+      var readiness = prepared.readiness;
+      final deadline = DateTime.now().add(timings.prepareTimeout);
+      while (readiness != TrackReadiness.pronta) {
+        if (stale() ||
+            readiness == TrackReadiness.erro ||
+            DateTime.now().isAfter(deadline)) {
+          return;
+        }
+        await Future<void>.delayed(timings.pollInterval);
+        readiness = await _repository.status(prepared.trackId);
+      }
+      final level = await _streamQuality();
+      final norm = await _serverNorm(next.track);
+      final url = await _repository.streamUrl(
+        prepared.trackId,
+        quality: level.api,
+        norm: norm,
+      );
+      if (stale()) return;
+      await output.preload(url: url);
+      if (stale()) return;
+      _crossReady = (
+        uid: next.uid,
+        streamTrackId: prepared.trackId,
+        norm: norm,
+        quality: null,
+        level: level.api,
+      );
+    } on Object catch (e) {
+      debugPrint('Troca cruzada: a próxima não carregou ($e)');
+    }
+  }
+
+  /// As duas tocam juntas: a próxima (já no reserva) entra muda e sobe em
+  /// trackFadeMs; a atual desce sozinha no que falta dela.
+  Future<void> _crossfadeInto(
+    OutputEngine output,
+    QueueItem next,
+    int remainingMs,
+  ) async {
+    final ready = _crossReady!;
+    _crossReady = null;
+    _crossing = true;
+    try {
+      final item = _queue.next(ended: true);
+      _announceSeed();
+      if (item == null || item.uid != next.uid) {
+        // A fila mudou no meio: carrega do jeito normal.
+        if (item != null) await _loadCurrent(auto: true);
+        return;
+      }
+      final generation = _enterTrack(item, auto: true);
+      _streamTrackId = ready.streamTrackId;
+      _quality = ready.quality;
+      output.crossfade(Duration(milliseconds: remainingMs));
+      _fadeGen++;
+      _fade = 0;
+      _applyVolume();
+      _publish(status: PlaybackStatus.tocando);
+      if (ready.level case final level?) {
+        unawaited(_loadQualityLabel(item.track.id, level, generation));
+      }
+      await _applyStreamNorm(item.track, ready.norm);
+      if (generation != _generation) return;
+      _autoSkips = 0;
+      unawaited(_fadeTo(1, _prefs.trackFadeMs));
+    } finally {
+      _crossing = false;
+    }
   }
 
   /// Troca com fade: nos últimos trackFadeMs da música o som desce. Voltou

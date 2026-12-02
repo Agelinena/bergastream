@@ -170,7 +170,7 @@ class JustAudioEngine implements AudioEngine {
 /// O motor do player: o do aparelho, trocável por um Chromecast ou TV
 /// ("Tocar em…" → na rede).
 final audioEngineProvider = Provider<AudioEngine>((ref) {
-  final engine = OutputEngine(JustAudioEngine());
+  final engine = OutputEngine(JustAudioEngine(), spare: JustAudioEngine.new);
   ref.onDispose(engine.dispose);
   return engine;
 });

@@ -291,7 +291,8 @@ class _PlaybackCard extends ConsumerWidget {
           ),
           Text('Fade na troca de música: ${_ms(prefs.trackFadeMs)}', style: mu),
           Text(
-            'O som desce no fim de uma música e sobe no começo da próxima.',
+            'As duas tocam juntas por um instante: uma desce enquanto a '
+            'próxima sobe (no Chromecast/TV e na sessão, só desce e sobe).',
             style: mu.copyWith(fontSize: 12),
           ),
           slider(

@@ -9,6 +9,7 @@ import 'package:bergastream/data/repositories/playback_repository.dart';
 import 'package:bergastream/data/repositories/shuffle_seed_repository.dart';
 import 'package:bergastream/features/shuffle/shuffle_history.dart';
 import 'package:audio_service/audio_service.dart';
+import 'package:bergastream/features/output/output_engine.dart';
 import 'package:bergastream/features/player/audio_engine.dart';
 import 'package:bergastream/features/player/media_notification.dart';
 import 'package:bergastream/features/player/play_queue.dart';
@@ -737,10 +738,10 @@ void main() {
 
   group('fila, volume e fades', () {
     /// Player com os fades ligados (os outros testes desligam).
-    ProviderContainer fading() {
+    ProviderContainer fading([AudioEngine? output]) {
       final c = ProviderContainer(
         overrides: [
-          audioEngineProvider.overrideWithValue(engine),
+          audioEngineProvider.overrideWithValue(output ?? engine),
           playbackRepositoryProvider.overrideWithValue(repo),
           playerTimingsProvider.overrideWithValue(
             const PlayerTimings(
@@ -881,6 +882,77 @@ void main() {
       expect(engine.volumes.first, 0);
       await Future<void>.delayed(const Duration(milliseconds: 150));
       expect(engine.volume, 1.0);
+    });
+
+    /// Player com motor reserva (troca cruzada) e fade de troca de 300 ms,
+    /// tocando A até o ponto em que B já está carregada no reserva.
+    Future<(ProviderContainer, FakeAudioEngine)> crossfading() async {
+      final spare = FakeAudioEngine();
+      final c = fading(OutputEngine(engine, spare: () => spare));
+      await c.read(preferencesProvider.notifier).setTrackFade(300);
+      final ctl = c.read(playerProvider.notifier);
+      await ctl.playList(abc, 0, context: 'Busca');
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      engine.emitDuration(const Duration(seconds: 200));
+      engine.emitPosition(const Duration(seconds: 150));
+      await pumpEventQueue();
+      expect(spare.urls, isEmpty, reason: 'longe do fim: nada carregado');
+      engine.emitPosition(const Duration(seconds: 185));
+      await pumpEventQueue();
+      expect(spare.urls, hasLength(1), reason: 'B carregada no reserva');
+      expect(spare.playing, isFalse);
+      engine.log.clear();
+      return (c, spare);
+    }
+
+    test(
+      'troca cruzada: as duas tocam juntas, uma desce e a outra sobe',
+      () async {
+        final (c, spare) = await crossfading();
+        engine.emitPosition(const Duration(milliseconds: 199750));
+        await pumpEventQueue();
+        expect(c.read(playerProvider).current!.track.title, 'B');
+        expect(c.read(playerProvider).status, PlaybackStatus.tocando);
+        expect(spare.playing, isTrue, reason: 'B já tocando');
+        expect(spare.volumes.first, 0, reason: 'B entra do silêncio');
+        expect(engine.playing, isTrue, reason: 'o fim de A segue tocando');
+        expect(engine.log.where((l) => l == 'pause'), isEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        expect(engine.volume, 0, reason: 'A desceu até o silêncio');
+        expect(engine.playing, isFalse, reason: 'e parou');
+        expect(spare.volume, 1.0, reason: 'B subiu até o volume cheio');
+        // O fim de A não avança a fila de novo.
+        engine.complete();
+        await pumpEventQueue();
+        expect(c.read(playerProvider).current!.track.title, 'B');
+        // A posição agora vem de B.
+        spare.emitPosition(const Duration(seconds: 3));
+        await pumpEventQueue();
+        expect(
+          c.read(audioEngineProvider).position,
+          const Duration(seconds: 3),
+        );
+      },
+    );
+
+    test('pausar no meio da troca cruzada para as duas', () async {
+      final (c, spare) = await crossfading();
+      engine.emitPosition(const Duration(milliseconds: 199750));
+      await pumpEventQueue();
+      await c.read(playerProvider.notifier).togglePlay();
+      expect(spare.playing, isFalse);
+      expect(engine.playing, isFalse);
+    });
+
+    test('próxima trocada depois de carregar: sem troca cruzada', () async {
+      final (c, spare) = await crossfading();
+      final ctl = c.read(playerProvider.notifier);
+      // "Tocar a seguir": C passa na frente de B.
+      await ctl.addToQueue(song('C'));
+      engine.emitPosition(const Duration(milliseconds: 199750));
+      await pumpEventQueue();
+      expect(spare.playing, isFalse, reason: 'B não entra');
+      expect(c.read(playerProvider).current!.track.title, 'A');
     });
   });
 }

@@ -570,8 +570,11 @@ Rodado na imagem `ghcr.io/cirruslabs/flutter:stable` (Flutter 3.44.0 / Dart 3.12
   músicas mais altas até -14 LUFS (o player não aumenta acima do volume cheio). A medida fica no
   aparelho e vale offline. Ajustes → Reprodução → "Normalizar volume" (padrão ligado).
   `GET /api/tracks/{id}/status` traz `loudness`; `POST /api/tracks/loudness` em lote.
-- **Fades:** ao pausar/retomar (padrão 300 ms) e na troca de música (desce no fim de uma e sobe
-  no começo da próxima; padrão desligado, até 10 s), em Ajustes → Reprodução, em ms.
+- **Fades:** ao pausar/retomar (padrão 300 ms) e na troca de música (padrão desligado, até
+  10 s), em Ajustes → Reprodução, em ms. A troca é cruzada, como no Spotify: 20 s antes do fade a
+  próxima carrega num segundo motor de áudio (`OutputEngine.preload`) e, no fim natural, as duas
+  tocam juntas, a atual descendo e a próxima subindo. Se a próxima não ficou pronta a tempo, no
+  Chromecast/TV, na sessão ou repetindo uma faixa, vale o fade simples (desce, carrega, sobe).
 - **Volume** na barra do player do computador e da web (com mudo), guardado no aparelho.
 - **Baixar de novo** no menu ⋮ da música: apaga o arquivo no servidor e baixa outra vez
   (`POST /api/tracks/redownload`); se está tocando, recarrega; se está baixada no aparelho, a
