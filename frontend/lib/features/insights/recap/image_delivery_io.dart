@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -23,6 +24,40 @@ Future<String?> deliverImages(
     );
     return null;
   }
+  return _saveToFolder(files);
+}
+
+/// Na galeria do celular (álbum Bergastream); no computador, na pasta de
+/// imagens.
+Future<String?> saveImages(List<({String name, Uint8List bytes})> files) async {
+  if (files.isEmpty) return null;
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    try {
+      if (!await Gal.hasPermission(toAlbum: true) &&
+          !await Gal.requestPermission(toAlbum: true)) {
+        return 'Sem permissão para salvar na galeria';
+      }
+      for (final f in files) {
+        await Gal.putImageBytes(
+          f.bytes,
+          album: 'Bergastream',
+          name: f.name.replaceAll('.png', ''),
+        );
+      }
+    } on GalException catch (e) {
+      return 'Não deu para salvar na galeria (${e.type.message})';
+    }
+    return files.length == 1
+        ? 'Imagem salva na galeria'
+        : '${files.length} imagens salvas na galeria';
+  }
+  return _saveToFolder(files);
+}
+
+Future<String?> _saveToFolder(
+  List<({String name, Uint8List bytes})> files,
+) async {
   final dir = await _picturesDir();
   await dir.create(recursive: true);
   for (final f in files) {

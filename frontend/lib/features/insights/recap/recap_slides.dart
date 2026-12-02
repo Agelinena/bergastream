@@ -9,6 +9,7 @@ import '../../../data/models/insights.dart';
 import '../charts.dart';
 import '../insights_format.dart';
 import '../insights_providers.dart';
+import 'recap_motion.dart';
 
 /// Tamanho lógico de cada tela da retrospectiva (9:16). Exportada com
 /// pixelRatio 3: 1080×1920, o formato de stories.
@@ -182,19 +183,39 @@ class _Blobs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = Random(seed);
-    return Stack(
-      children: [
-        for (final (i, c) in colors.indexed)
-          Positioned(
-            left: r.nextDouble() * 300 - 120,
-            top: top + i * 170 + r.nextDouble() * 60,
-            child: Container(
-              width: 220 + r.nextDouble() * 120,
-              height: 220 + r.nextDouble() * 120,
-              decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+    final spots = [
+      for (final c in colors)
+        (
+          color: c,
+          left: r.nextDouble() * 300 - 120,
+          size: 220 + r.nextDouble() * 120,
+          jitter: r.nextDouble() * 60,
+        ),
+    ];
+    final ambient = RecapMotion.ambientOf(context);
+    final enter = RecapMotion.enterOf(context);
+    return AnimatedBuilder(
+      animation: Listenable.merge([ambient, enter]),
+      builder: (_, _) => Stack(
+        children: [
+          for (final (i, b) in spots.indexed)
+            Positioned(
+              left: b.left + floatOffset(ambient.value, i).dx,
+              top: top + i * 170 + b.jitter + floatOffset(ambient.value, i).dy,
+              child: Transform.scale(
+                scale: 0.6 + 0.4 * phase(enter.value, 0, 0.6),
+                child: Container(
+                  width: b.size,
+                  height: b.size,
+                  decoration: BoxDecoration(
+                    color: b.color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -218,14 +239,22 @@ class _Art extends ConsumerWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Cover(
-    seed: seed,
-    title: title,
-    size: size,
-    circle: circle,
-    radius: radius,
-    image: insightImage(ref, url),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cover = Cover(
+      seed: seed,
+      title: title,
+      size: size,
+      circle: circle,
+      radius: radius,
+      image: insightImage(ref, url),
+    );
+    // As grandes se aproximam devagar (cortando o que passa da borda).
+    if (size < 150) return cover;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(circle ? size : radius),
+      child: Drift(child: cover),
+    );
+  }
 }
 
 class _RankRow extends StatelessWidget {
@@ -320,7 +349,7 @@ class _Intro extends StatelessWidget {
         seed: 3,
         top: -150,
       ),
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
@@ -366,7 +395,7 @@ class _First extends StatelessWidget {
       recap: recap,
       background: RecapPalette.deepGreen,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Tudo começou com', style: _mid(RecapPalette.green, 26)),
@@ -418,7 +447,7 @@ class _Minutes extends StatelessWidget {
       background: RecapPalette.orange,
       foreground: RecapPalette.ink,
       decoration: const _Blobs(colors: [Color(0x22FFFFFF)], seed: 7),
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -429,8 +458,9 @@ class _Minutes extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
-              minutesOf(t.seconds),
+            child: CountUp(
+              value: (t.seconds / 60).round(),
+              format: thousands,
               style: _big(RecapPalette.ink, 96),
             ),
           ),
@@ -499,7 +529,7 @@ class _Genres extends StatelessWidget {
       recap: recap,
       background: RecapPalette.ink,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Os sons que mais tocaram', style: _mid(RecapPalette.paper, 26)),
@@ -545,7 +575,7 @@ class _TopArtist extends StatelessWidget {
       background: RecapPalette.deepOrange,
       foreground: RecapPalette.paper,
       decoration: const _Blobs(colors: [Color(0x33FF7A1A)], seed: 11),
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -598,7 +628,7 @@ class _TopArtists extends StatelessWidget {
     recap: recap,
     background: RecapPalette.ink,
     foreground: RecapPalette.paper,
-    child: Column(
+    child: StaggerColumn(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Top artistas', style: _big(RecapPalette.orange, 44)),
@@ -635,7 +665,7 @@ class _Race extends StatelessWidget {
       recap: recap,
       background: RecapPalette.ink,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('A corrida do ano', style: _mid(RecapPalette.paper, 28)),
@@ -695,7 +725,7 @@ class _TopTrackSlide extends StatelessWidget {
       recap: recap,
       background: RecapPalette.green,
       foreground: RecapPalette.ink,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -756,7 +786,7 @@ class _TopTracks extends StatelessWidget {
     recap: recap,
     background: RecapPalette.ink,
     foreground: RecapPalette.paper,
-    child: Column(
+    child: StaggerColumn(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Top músicas', style: _big(RecapPalette.green, 44)),
@@ -793,7 +823,7 @@ class _TopAlbumSlide extends StatelessWidget {
       recap: recap,
       background: RecapPalette.paper,
       foreground: RecapPalette.ink,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -879,7 +909,7 @@ class _Listener extends StatelessWidget {
         colors: [RecapPalette.deepGreen, RecapPalette.deepOrange],
         seed: 5,
       ),
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Seu jeito de ouvir', style: _mid(RecapPalette.paper, 24)),
@@ -916,12 +946,13 @@ class _Discoveries extends StatelessWidget {
       recap: recap,
       background: RecapPalette.deepGreen,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Você descobriu', style: _mid(RecapPalette.paper, 26)),
-          Text(
-            thousands(s.discoveriesCount),
+          CountUp(
+            value: s.discoveriesCount,
+            format: thousands,
             style: _big(RecapPalette.green, 110),
           ),
           Text(
@@ -964,14 +995,19 @@ class _Decades extends StatelessWidget {
       recap: recap,
       background: RecapPalette.amber,
       foreground: RecapPalette.ink,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Sua música tem cara de', style: _mid(RecapPalette.ink, 24)),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text('$year', style: _big(RecapPalette.ink, 120)),
+            // Conta desde 1950 até o ano, como um relógio de máquina do tempo.
+            child: CountUp(
+              value: max(year - 1950, 0),
+              format: (v) => '${year < 1950 ? year : 1950 + v}',
+              style: _big(RecapPalette.ink, 120),
+            ),
           ),
           Text(musicalAgeLine(year), style: _small(RecapPalette.ink, 16)),
           const SizedBox(height: 22),
@@ -1009,7 +1045,7 @@ class _Fans extends StatelessWidget {
       recap: recap,
       background: RecapPalette.orange,
       foreground: RecapPalette.ink,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Fã número', style: _mid(RecapPalette.ink, 26)),
@@ -1051,7 +1087,7 @@ class _TwinSlide extends StatelessWidget {
       recap: recap,
       background: RecapPalette.ink,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Seu gêmeo musical', style: _mid(RecapPalette.paper, 26)),
@@ -1149,7 +1185,7 @@ class _TimeMachine extends StatelessWidget {
       recap: recap,
       background: RecapPalette.deepOrange,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Máquina do tempo', style: _big(RecapPalette.orange, 40)),
@@ -1227,7 +1263,7 @@ class _QuizState extends State<_Quiz> {
       recap: widget.recap,
       background: RecapPalette.ink,
       foreground: RecapPalette.paper,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Quiz rápido', style: _small(RecapPalette.green, 15)),
@@ -1404,7 +1440,7 @@ class RecapSummaryCard extends StatelessWidget {
       12,
     ).copyWith(fontWeight: FontWeight.w800);
     Widget list(String title, List<String> items) => Expanded(
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: head),
@@ -1423,7 +1459,7 @@ class RecapSummaryCard extends StatelessWidget {
       recap: recap,
       background: RecapPalette.green,
       foreground: RecapPalette.ink,
-      child: Column(
+      child: StaggerColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (artist != null)

@@ -1,10 +1,11 @@
-/// Entrega imagens geradas pelo app (retrospectiva): compartilha ou salva.
+/// Imagens geradas pelo app (retrospectiva).
 ///
-/// - Android: folha de compartilhar, com as imagens anexadas.
-/// - Windows/Linux: salva em Imagens/Bergastream (ou Downloads).
-/// - Navegador: baixa os arquivos.
+/// [deliverImages] compartilha: no Android, a folha de compartilhar.
+/// [saveImages] guarda: no Android, direto na galeria (álbum Bergastream).
+/// No Windows/Linux os dois salvam em Imagens/Bergastream (ou Downloads);
+/// no navegador, os dois baixam.
 ///
-/// Devolve uma mensagem curta para mostrar (ou nulo se nada a dizer).
+/// Devolvem uma mensagem curta para mostrar (ou nulo se nada a dizer).
 library;
 
 export 'image_delivery_io.dart'

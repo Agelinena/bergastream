@@ -6,11 +6,13 @@ import 'package:bergastream/data/repositories/insights_repository.dart';
 import 'package:bergastream/features/insights/insights_format.dart';
 import 'package:bergastream/features/insights/recap/recap_screen.dart';
 import 'package:bergastream/features/insights/recap/recap_slides.dart';
+import 'package:bergastream/features/insights/recap/recap_soundtrack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../app_harness.dart';
+import '../../fake_player.dart';
 import 'sample_recap.dart';
 
 void main() {
@@ -109,6 +111,7 @@ void main() {
             body: RecapStories(
               recap: sampleRecap(kind: 'month'),
               autoplay: false,
+              music: false,
             ),
           ),
         ),
@@ -164,4 +167,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.queries.last.artist, 'Artista 0', reason: 'o filtro continua');
   });
+
+  testWidgets('quiz: dá para voltar à tela anterior', (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          keyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+        ],
+        child: MaterialApp(
+          theme: BergaTheme.dark,
+          home: Scaffold(
+            body: RecapStories(
+              recap: sampleRecap(),
+              autoplay: false,
+              music: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    final ids = [for (final s in buildSlides(sampleRecap())) s.id];
+    for (var i = 0; i < ids.indexOf('quiz'); i++) {
+      await tester.tapAt(const Offset(350, 450));
+      for (var f = 0; f < 4; f++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+    expect(find.text('Qual foi a sua música do ano?'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 450));
+    for (var f = 0; f < 4; f++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Qual foi a sua música do ano?'), findsNothing);
+    expect(find.text('A corrida do ano'), findsOneWidget, reason: 'voltou');
+  });
+
+  test('a música de cada tela', () {
+    final r = sampleRecap();
+    expect(trackForSlide('musica', r)!.title, 'Música 0');
+    expect(trackForSlide('primeira', r)!.title, 'Música 3');
+    expect(trackForSlide('artista', r)!.artist, 'Artista 0');
+    expect(trackForSlide('quiz', r), isNull, reason: 'não entrega a resposta');
+    expect(
+      trackForSlide('decadas', r)!.title,
+      'Música 0',
+      reason: 'a mais antiga',
+    );
+  });
+
+  test(
+    'trilha: trecho no meio, mesma música continua, silêncio no quiz',
+    () async {
+      final engine = FakeAudioEngine();
+      final repo = FakePlaybackRepository();
+      final sound = RecapSoundtrack(repo, () => engine);
+      final r = sampleRecap();
+      await sound.play(trackForSlide('artista', r));
+      expect(engine.urls, hasLength(1));
+      expect(engine.log, contains('seek 70'), reason: '35% de 200 s');
+      expect(engine.playing, isTrue);
+      await sound.play(trackForSlide('artistas', r));
+      expect(engine.urls, hasLength(1), reason: 'a mesma música segue');
+      await sound.play(trackForSlide('musica', r));
+      await sound.play(null);
+      expect(engine.playing, isFalse);
+      sound.prefetch([trackForSlide('recibo', r)]);
+      await pumpEventQueue();
+      expect(repo.prefetched, contains('Música 6'));
+      await sound.dispose();
+    },
+  );
 }

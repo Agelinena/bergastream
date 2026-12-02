@@ -15,6 +15,7 @@ import 'package:bergastream/core/storage/key_value_store.dart';
 import 'package:bergastream/core/theme/berga_theme.dart';
 import 'package:bergastream/data/models/insights.dart';
 import 'package:bergastream/data/repositories/insights_repository.dart';
+import 'package:bergastream/features/insights/recap/recap_motion.dart';
 import 'package:bergastream/features/insights/recap/recap_slides.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -155,6 +156,68 @@ void main() {
       '$dir/out/painel.png',
       2,
     );
+  });
+
+  testWidgets('prévia das animações (quadros)', (tester) async {
+    final dir = _dir;
+    if (dir == null) return;
+    await _loadFonts();
+    final raw = jsonDecode(File('$dir/recap.json').readAsStringSync());
+    final recap = Recap.fromJson(raw as Map<String, dynamic>);
+    final urls = _fileUrls(raw);
+    final frames = Directory('$dir/out/quadros')..createSync(recursive: true);
+    tester.view.physicalSize = slideSize;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const show = [
+      'intro',
+      'tempo',
+      'artista',
+      'corrida',
+      'musica',
+      'decadas',
+      'resumo',
+    ];
+    const fps = 20;
+    const enterFrames = 36; // 1,8 s de entrada
+    const holdFrames = 24; // 1,2 s parado
+    var n = 0;
+    for (final s in buildSlides(recap).where((s) => show.contains(s.id))) {
+      final key = GlobalKey();
+      for (var f = 0; f < enterFrames + holdFrames; f++) {
+        final t = (f / enterFrames).clamp(0.0, 1.0);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              keyValueStoreProvider.overrideWithValue(MemoryKeyValueStore()),
+            ],
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: BergaTheme.dark,
+              home: Material(
+                child: RepaintBoundary(
+                  key: key,
+                  child: RecapMotion(
+                    enter: AlwaysStoppedAnimation(t),
+                    ambient: AlwaysStoppedAnimation((n / fps) / 12 % 1),
+                    child: s.builder(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        if (f == 0) await _precache(tester, urls);
+        final box =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        await _save(
+          tester,
+          box,
+          '${frames.path}/${(n++).toString().padLeft(4, '0')}.png',
+          1.5,
+        );
+      }
+    }
   });
 
   testWidgets('prévia das estatísticas', (tester) async {

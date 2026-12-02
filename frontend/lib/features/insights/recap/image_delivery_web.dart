@@ -23,3 +23,7 @@ Future<String?> deliverImages(
       ? 'Imagem baixada'
       : '${files.length} imagens baixadas';
 }
+
+/// No navegador, salvar é baixar.
+Future<String?> saveImages(List<({String name, Uint8List bytes})> files) =>
+    deliverImages(files);

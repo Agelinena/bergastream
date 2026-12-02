@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -13,8 +14,13 @@ import '../../../core/theme/berga_text.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/insights.dart';
 import '../../../data/repositories/insights_repository.dart';
+import '../../../data/repositories/playback_repository.dart';
+import '../../auth/session.dart';
+import '../../player/player_controller.dart';
 import '../insights_providers.dart';
 import 'image_delivery.dart';
+import 'recap_motion.dart';
+import 'recap_soundtrack.dart';
 import 'recap_slides.dart';
 
 /// Retrospectiva em telas (stories): avança sozinha, toque à direita
@@ -73,27 +79,55 @@ class _Message extends StatelessWidget {
 
 /// O player das telas (separado para os testes e a prévia).
 class RecapStories extends ConsumerStatefulWidget {
-  const RecapStories({super.key, required this.recap, this.autoplay = true});
+  const RecapStories({
+    super.key,
+    required this.recap,
+    this.autoplay = true,
+    this.music = true,
+  });
 
   final Recap recap;
   final bool autoplay;
+
+  /// Toca trechos das músicas mais ouvidas enquanto as telas passam.
+  final bool music;
 
   @override
   ConsumerState<RecapStories> createState() => _RecapStoriesState();
 }
 
 class _RecapStoriesState extends ConsumerState<RecapStories>
-    with SingleTickerProviderStateMixin {
-  static const slideTime = Duration(seconds: 7);
+    with TickerProviderStateMixin {
+  static const slideTime = Duration(seconds: 8);
 
   late final List<RecapSlide> _slides = buildSlides(widget.recap);
+
+  /// Tempo da tela (a barra de cima); no fim, a próxima.
   late final AnimationController _progress = AnimationController(
     vsync: this,
     duration: slideTime,
   )..addStatusListener(_onTick);
-  final _boundary = GlobalKey();
+
+  /// Entrada das peças da tela (de 0 a 1).
+  late final AnimationController _enter = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  /// Movimento contínuo do fundo e das fotos.
+  late final AnimationController _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  )..repeat();
+
+  /// Uma chave por tela (na troca, a que sai e a que entra coexistem).
+  final _boundaries = <int, GlobalKey>{};
+  RecapSoundtrack? _sound;
+  PlayerController? _player;
+  bool _resumePlayer = false;
   int _index = 0;
   bool _busy = false;
+  bool _paused = false;
 
   RecapSlide get _slide => _slides[_index];
 
@@ -111,19 +145,48 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
         unawaited(ref.read(seenRecapsProvider.notifier).markSeen(key));
       }
     });
-    _restart();
+    if (widget.music && ref.read(sessionProvider).canUseServer) {
+      // A música da pessoa pausa durante a retrospectiva e volta depois.
+      _player = ref.read(playerProvider.notifier);
+      if (ref.read(playerProvider).isPlaying) {
+        _resumePlayer = true;
+        unawaited(_player!.togglePlay());
+      }
+      _sound = RecapSoundtrack(
+        ref.read(playbackRepositoryProvider),
+        ref.read(recapAudioFactoryProvider),
+      );
+    }
+    _show();
   }
 
   @override
   void dispose() {
     _progress.dispose();
+    _enter.dispose();
+    _ambient.dispose();
+    unawaited(_sound?.dispose());
+    if (_resumePlayer) unawaited(_player?.togglePlay());
     super.dispose();
   }
 
-  void _restart() {
+  /// Mostra a tela atual: entrada, tempo e música.
+  void _show() {
+    _enter.forward(from: 0);
     _progress.value = 0;
-    if (widget.autoplay && !_slide.interactive && _index < _slides.length - 1) {
+    if (widget.autoplay &&
+        !_paused &&
+        !_slide.interactive &&
+        _index < _slides.length - 1) {
       _progress.forward();
+    }
+    final sound = _sound;
+    if (sound != null) {
+      unawaited(sound.play(trackForSlide(_slide.id, widget.recap)));
+      sound.prefetch([
+        for (var i = _index + 1; i < min(_index + 3, _slides.length); i++)
+          trackForSlide(_slides[i].id, widget.recap),
+      ]);
     }
   }
 
@@ -134,12 +197,35 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
   void _go(int index) {
     if (index < 0 || index >= _slides.length) return;
     setState(() => _index = index);
-    _restart();
+    _show();
   }
 
+  void _pause() {
+    _progress.stop();
+    unawaited(_sound?.pause());
+  }
+
+  void _resume() {
+    if (!_slide.interactive && _index < _slides.length - 1) {
+      _progress.forward();
+    }
+    _sound?.resume();
+  }
+
+  void _togglePause() => setState(() {
+    _paused = !_paused;
+    _paused ? _pause() : _resume();
+  });
+
+  GlobalKey _keyFor(int i) => _boundaries.putIfAbsent(i, GlobalKey.new);
+
   Future<Uint8List?> _capture() async {
+    // A imagem sai com a tela inteira, sem a animação pela metade.
+    _enter.value = 1;
+    await WidgetsBinding.instance.endOfFrame;
     final box =
-        _boundary.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+        _keyFor(_index).currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
     if (box == null) return null;
     final image = await box.toImage(pixelRatio: 3);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -156,7 +242,7 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
   }
 
   Future<void> _shareCurrent() async {
-    _progress.stop();
+    _pause();
     final bytes = await _capture();
     if (bytes == null || !mounted) return;
     final msg = await deliverImages([
@@ -166,17 +252,18 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
   }
 
   /// Passa por todas as telas, capturando cada uma (as capas precisam
-  /// carregar, por isso uma a uma e na tela).
+  /// carregar, por isso uma a uma e na tela), e salva na galeria.
   Future<void> _saveAll() async {
     if (_busy) return;
     setState(() => _busy = true);
-    _progress.stop();
+    _pause();
     final back = _index;
     final files = <({String name, Uint8List bytes})>[];
     try {
       for (var i = 0; i < _slides.length; i++) {
         setState(() => _index = i);
-        await Future<void>.delayed(const Duration(milliseconds: 450));
+        _enter.value = 1;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
         final bytes = await _capture();
         if (bytes != null) {
           files.add((
@@ -194,10 +281,17 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
         });
       }
     }
-    final msg = await deliverImages(
-      files,
-      text: 'Minha retrospectiva no Bergastream',
-    );
+    final msg = await saveImages(files);
+    if (msg != null && mounted) AppToast.show(context, msg);
+  }
+
+  Future<void> _saveCurrent() async {
+    _pause();
+    final bytes = await _capture();
+    if (bytes == null || !mounted) return;
+    final msg = await saveImages([
+      (name: '$_baseName-${_slide.id}.png', bytes: bytes),
+    ]);
     if (msg != null && mounted) AppToast.show(context, msg);
   }
 
@@ -218,6 +312,7 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
   @override
   Widget build(BuildContext context) {
     final last = _index == _slides.length - 1;
+    final sound = _sound;
     return Column(
       children: [
         Padding(
@@ -255,17 +350,27 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
                   : context.go(AppRoutes.insights),
             ),
             const Spacer(),
+            if (sound != null)
+              IconButton(
+                tooltip: sound.muted ? 'Ligar o som' : 'Sem som',
+                icon: Icon(
+                  sound.muted ? Icons.volume_off : Icons.volume_up,
+                  color: RecapPalette.paper,
+                ),
+                onPressed: () => setState(sound.toggleMute),
+              ),
             IconButton(
-              tooltip: _progress.isAnimating ? 'Pausar' : 'Continuar',
+              tooltip: _paused ? 'Continuar' : 'Pausar',
               icon: Icon(
-                _progress.isAnimating ? Icons.pause : Icons.play_arrow,
+                _paused ? Icons.play_arrow : Icons.pause,
                 color: RecapPalette.paper,
               ),
-              onPressed: () => setState(
-                () => _progress.isAnimating
-                    ? _progress.stop()
-                    : (_slide.interactive || last ? null : _progress.forward()),
-              ),
+              onPressed: _togglePause,
+            ),
+            IconButton(
+              tooltip: 'Salvar esta tela',
+              icon: const Icon(Icons.download, color: RecapPalette.paper),
+              onPressed: _busy ? null : _saveCurrent,
             ),
             IconButton(
               tooltip: 'Compartilhar esta tela',
@@ -277,12 +382,13 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
         Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onLongPressStart: (_) => _progress.stop(),
+            onLongPressStart: (_) => _pause(),
             onLongPressEnd: (_) {
-              if (!_slide.interactive && !last) _progress.forward();
+              if (!_paused) _resume();
             },
+            // Esquerda volta, direita avança. No quiz também: os toques
+            // nas opções ficam com as opções.
             onTapUp: (d) {
-              if (_slide.interactive) return; // o quiz usa os toques
               final width = context.size?.width ?? 1;
               d.localPosition.dx < width / 3
                   ? _go(_index - 1)
@@ -290,11 +396,27 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
             },
             child: Center(
               child: FittedBox(
-                child: RepaintBoundary(
-                  key: _boundary,
-                  child: KeyedSubtree(
-                    key: ValueKey(_slide.id),
-                    child: _slide.builder(),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 450),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween(begin: 0.94, end: 1.0).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: RepaintBoundary(
+                    key: _keyFor(_index),
+                    child: RecapMotion(
+                      enter: _enter,
+                      ambient: _ambient,
+                      child: KeyedSubtree(
+                        key: ValueKey(_slide.id),
+                        child: _slide.builder(),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -323,8 +445,8 @@ class _RecapStoriesState extends ConsumerState<RecapStories>
                   onTap: _busy ? null : _shareCurrent,
                 ),
                 _Action(
-                  label: 'Salvar todas as imagens',
-                  icon: Icons.download,
+                  label: 'Salvar todas na galeria',
+                  icon: Icons.photo_library_outlined,
                   onTap: _busy ? null : _saveAll,
                 ),
                 if (!widget.recap.isHousehold)

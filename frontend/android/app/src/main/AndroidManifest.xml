@@ -14,7 +14,13 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Retrospectiva: salvar imagens na galeria (gal). Só o Android 9 e
+         anteriores pedem esta permissão; do 10 em diante, não. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <application
+        android:requestLegacyExternalStorage="true"
         android:label="Bergastream"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

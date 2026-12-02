@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/berga_text.dart';
 import '../../data/models/insights.dart';
 import 'insights_format.dart';
+import 'recap/recap_motion.dart';
 
 /// Barras verticais (por mês, dia da semana, hora). A maior fica em
 /// destaque.
@@ -90,54 +91,59 @@ class ShareBars extends StatelessWidget {
     final style = BergaText.body.copyWith(color: textColor);
     final value = BergaText.secondary.copyWith(color: valueColor ?? textColor);
     final top = items.fold<double>(0, (m, i) => max(m, i.share));
-    return Column(
-      children: [
-        for (final i in items)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        i.label,
-                        style: style,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Text(i.value, style: value),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                LayoutBuilder(
-                  builder: (context, box) => Stack(
+    // Na retrospectiva as barras crescem; fora dela, já aparecem cheias.
+    return Grow(
+      builder: (grow) => Column(
+        children: [
+          for (final i in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Container(
-                        height: 8,
-                        width: box.maxWidth,
-                        decoration: BoxDecoration(
-                          color: track,
-                          borderRadius: BorderRadius.circular(4),
+                      Expanded(
+                        child: Text(
+                          i.label,
+                          style: style,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Container(
-                        height: 8,
-                        width: top == 0 ? 0 : box.maxWidth * i.share / top,
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
+                      Text(i.value, style: value),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  LayoutBuilder(
+                    builder: (context, box) => Stack(
+                      children: [
+                        Container(
+                          height: 8,
+                          width: box.maxWidth,
+                          decoration: BoxDecoration(
+                            color: track,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        Container(
+                          height: 8,
+                          width: top == 0
+                              ? 0
+                              : box.maxWidth * i.share / top * grow,
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -170,8 +176,12 @@ class RaceChart extends StatelessWidget {
         SizedBox(
           height: height,
           width: double.infinity,
-          child: CustomPaint(
-            painter: _RacePainter(steps, names, colors, gridColor),
+          child: Grow(
+            delay: 0.15,
+            length: 0.75,
+            builder: (progress) => CustomPaint(
+              painter: _RacePainter(steps, names, colors, gridColor, progress),
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -194,12 +204,15 @@ class RaceChart extends StatelessWidget {
 }
 
 class _RacePainter extends CustomPainter {
-  _RacePainter(this.steps, this.names, this.colors, this.grid);
+  _RacePainter(this.steps, this.names, this.colors, this.grid, this.progress);
 
   final List<RaceStep> steps;
   final List<String> names;
   final List<Color> colors;
   final Color grid;
+
+  /// 0..1: até onde as linhas já foram desenhadas (da esquerda à direita).
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -225,15 +238,26 @@ class _RacePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round;
       final path = Path();
+      final reach = progress * (steps.length - 1);
+      Offset? last;
       for (final (i, s) in steps.indexed) {
         final rank = s.ranking.indexWhere((e) => e.name == name);
         final point = Offset(x(i), y(rank < 0 ? rows - 1 : rank));
         if (i == 0) {
           path.moveTo(point.dx, point.dy);
-        } else {
+        } else if (i <= reach) {
           path.lineTo(point.dx, point.dy);
+        } else {
+          // O pedaço até onde a linha chegou.
+          final f = reach - (i - 1);
+          if (f > 0 && last != null) {
+            final p = Offset.lerp(last, point, f)!;
+            path.lineTo(p.dx, p.dy);
+          }
+          break;
         }
         canvas.drawCircle(point, n == 0 ? 5 : 3.5, Paint()..color = color);
+        last = point;
       }
       canvas.drawPath(path, line);
     }
@@ -241,5 +265,5 @@ class _RacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RacePainter old) =>
-      old.steps != steps || old.colors != colors;
+      old.steps != steps || old.colors != colors || old.progress != progress;
 }
